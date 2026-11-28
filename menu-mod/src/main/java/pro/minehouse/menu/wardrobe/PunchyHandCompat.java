@@ -4,25 +4,29 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.PlayerModelType;
 import pro.minehouse.menu.MinehouseMenu;
 
-/** Optional Punchy public API integration. No dependency on its renderer internals. */
-final class PunchyHandCompat {
+/** Optional first-person integration with Punchy. */
+public final class PunchyHandCompat {
 	private static final String API = "punchy.api.PunchyApi";
 	private static final String ID = "minehouse-client";
+	private static LegacyArms legacyArms;
 
 	private PunchyHandCompat() {}
 
 	static void init() {
-		if (!FabricLoader.getInstance().isModLoaded("punchy")) return;
+		var mod = FabricLoader.getInstance().getModContainer("punchy").orElse(null);
+		if (mod == null) return;
 		try {
 			Class<?> api = Class.forName(API);
 			if (!Boolean.TRUE.equals(api.getMethod("supports", String.class).invoke(null, "draw_on_arm"))) return;
@@ -43,8 +47,60 @@ final class PunchyHandCompat {
 			});
 			api.getMethod("drawOnArm", String.class, handler).invoke(null, ID, listener);
 			MinehouseMenu.LOG.info("Enabled Punchy hand overlays for elemental wardrobe items");
+		} catch (ClassNotFoundException e) {
+			String version = mod.getMetadata().getVersion().getFriendlyString();
+			if (API.equals(e.getMessage()) && (version.equals("3.0") || version.equals("2.8g"))) {
+				initLegacy();
+			} else {
+				MinehouseMenu.LOG.warn("Could not enable optional Punchy hand overlays", e);
+			}
 		} catch (ReflectiveOperationException | LinkageError e) {
 			MinehouseMenu.LOG.warn("Could not enable optional Punchy hand overlays", e);
+		}
+	}
+
+	private static void initLegacy() {
+		try {
+			Class<?> renderer = Class.forName("punchy.client.render.PunchyArmRenderer", false, PunchyHandCompat.class.getClassLoader());
+			var lookup = MethodHandles.privateLookupIn(renderer, MethodHandles.lookup());
+			legacyArms = new LegacyArms(lookup.findStaticGetter(renderer, "fpModelDefault", PlayerModel.class),
+					lookup.findStaticGetter(renderer, "fpModelSlim", PlayerModel.class));
+			MinehouseMenu.LOG.info("Enabled legacy Punchy hand overlays for elemental wardrobe items");
+		} catch (ReflectiveOperationException | LinkageError e) {
+			MinehouseMenu.LOG.warn("Could not enable legacy Punchy hand overlays", e);
+		}
+	}
+
+	/** Observe only the native skin-arm submissions in the legacy first-person pass. */
+	public static SubmitNodeCollector observeLegacyArms(Minecraft mc, SubmitNodeCollector nodes) {
+		LegacyArms arms = legacyArms;
+		LocalPlayer wearer = mc.player;
+		if (arms == null || wearer == null || FirstPersonElementals.equipped(WardrobeNet.state) == null) return nodes;
+		return (SubmitNodeCollector) Proxy.newProxyInstance(SubmitNodeCollector.class.getClassLoader(),
+				new Class<?>[]{SubmitNodeCollector.class}, (proxy, method, args) -> {
+			Object result;
+			try {
+				result = method.invoke(nodes, args);
+			} catch (InvocationTargetException e) {
+				throw e.getCause();
+			}
+			// Punchy's base arms use this overload. Its armour and skin effects use other paths.
+			if (method.getName().equals("submitModelPart") && args.length == 6) {
+				arms.submit(mc, wearer, (ModelPart) args[0], (PoseStack) args[1], nodes, (int) args[3], (int) args[4]);
+			}
+			return result;
+		});
+	}
+
+	private record LegacyArms(MethodHandle wide, MethodHandle slim) {
+		void submit(Minecraft mc, LocalPlayer wearer, ModelPart part, PoseStack pose,
+				SubmitNodeCollector nodes, int light, int overlay) throws Throwable {
+			PlayerModelType width = wearer.getSkin().model();
+			MethodHandle modelGetter = width == PlayerModelType.SLIM ? slim : wide;
+			PlayerModel model = (PlayerModel) modelGetter.invokeExact();
+			if (model == null) return;
+			HumanoidArm arm = part == model.leftArm ? HumanoidArm.LEFT : part == model.rightArm ? HumanoidArm.RIGHT : null;
+			if (arm != null) FirstPersonElementals.draw(mc, wearer, arm, width, part, pose, nodes, light, overlay);
 		}
 	}
 

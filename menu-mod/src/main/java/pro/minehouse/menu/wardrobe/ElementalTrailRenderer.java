@@ -95,7 +95,7 @@ final class ElementalTrailRenderer {
 	private static String equipped(Minecraft mc, AbstractClientPlayer player) {
 		if (player == mc.player) {
 			var state = WardrobeNet.state;
-			return state == null ? null : ElementalLimbLayer.kind(state.worn().get("belt"));
+			return state == null ? null : ElementalLimbLayer.animatedKind(state.worn().get("belt"));
 		}
 		// Read this player's live tracked item, never the local outfit or its cached display render.
 		for (var passenger : player.getPassengers()) {
@@ -103,7 +103,7 @@ final class ElementalTrailRenderer {
 			ItemStack item = WardrobeSelf.passengerStack(display);
 			var id = item.get(DataComponents.ITEM_MODEL);
 			if (id == null || !WardrobeNet.NS.equals(id.getNamespace())) continue;
-			String kind = ElementalLimbLayer.kind(id.getPath());
+			String kind = ElementalLimbLayer.animatedKind(id.getPath());
 			if (kind == null) continue;
 			var cmd = item.get(DataComponents.CUSTOM_MODEL_DATA);
 			if (cmd != null && "belt".equals(cmd.getString(1)) && "limbs".equals(cmd.getString(2))) return kind;
@@ -152,7 +152,9 @@ final class ElementalTrailRenderer {
 			if (stamp.wearer().level() != level || !visible(stamp.wearer()) || camera.pos.distanceToSqr(at) > RANGE_SQUARED
 					|| !loaded(level, at)) continue;
 			if (camera.cullFrustum != null && !camera.cullFrustum.isVisible(AABB.ofSize(at, 2, 2, 2))) continue;
-			ItemStackRenderState model = frame(mc, modelId(stamp.kind(), TRAIL.frame(stamp)));
+			int frame = Math.min(ElementalFootfalls.LAST_FRAME * ElementalLimbLayer.samplesPerTick(stamp.kind()),
+					ElementalLimbLayer.frameAtTick(stamp.kind(), TRAIL.frame(stamp), mc.getDeltaTracker().getGameTimeDeltaPartialTick(false)));
+			ItemStackRenderState model = frame(mc, modelId(stamp.kind(), frame));
 			if (model == null || model.isEmpty()) continue;
 			poses.pushPose();
 			try {

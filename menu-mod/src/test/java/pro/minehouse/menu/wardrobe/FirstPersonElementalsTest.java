@@ -29,13 +29,34 @@ class FirstPersonElementalsTest {
 		assertEquals("ember", FirstPersonElementals.equipped(state("elemental_ember")));
 		assertEquals("rime", FirstPersonElementals.equipped(state("elemental_rime")));
 		assertEquals("end", FirstPersonElementals.equipped(state("elemental_end")));
+		assertNull(FirstPersonElementals.equipped(state("afterlife_mantis")));
+	}
+
+	@Test
+	void fireAndIceSampleBetweenTicks() {
+		for (String kind : List.of("ember", "rime")) {
+			assertEquals(0, ElementalLimbLayer.renderFrame(kind, 96, 0f));
+			assertEquals(1, ElementalLimbLayer.renderFrame(kind, 96, .4f));
+			assertEquals(2, ElementalLimbLayer.renderFrame(kind, 96, .8f));
+			assertEquals(287, ElementalLimbLayer.renderFrame(kind, 95, .999f));
+			assertEquals(287, ElementalLimbLayer.renderFrame(kind, -1, 1f));
+			assertEquals("minehouse-menu:elemental/" + kind + "/left_arm_wide/f287",
+					FirstPersonElementals.modelId(kind, HumanoidArm.LEFT, PlayerModelType.WIDE, 95, .8f).toString());
+		}
+	}
+
+	@Test
+	void restoredEndUsesItsOriginalTickFrames() {
+		assertEquals(36, ElementalLimbLayer.frameAtTick("end", 36, .9f));
+		assertEquals("minehouse-menu:elemental/end/right_arm_wide/f95",
+				FirstPersonElementals.modelId("end", HumanoidArm.RIGHT, PlayerModelType.WIDE, 95, .8f).toString());
 	}
 
 	@Test
 	void framesLoopEvery96GameTicksAndSelectThePhysicalArmAndWidth() {
 		assertEquals("minehouse-menu:elemental/ember/right_arm/f0",
 				FirstPersonElementals.modelId("ember", HumanoidArm.RIGHT, PlayerModelType.SLIM, 0).toString());
-		assertEquals("minehouse-menu:elemental/rime/left_arm_wide/f95",
+		assertEquals("minehouse-menu:elemental/rime/left_arm_wide/f285",
 				FirstPersonElementals.modelId("rime", HumanoidArm.LEFT, PlayerModelType.WIDE, 95).toString());
 		assertEquals("minehouse-menu:elemental/end/left_arm/f0",
 				FirstPersonElementals.modelId("end", HumanoidArm.LEFT, PlayerModelType.SLIM, 96).toString());

@@ -2,10 +2,12 @@ package pro.minehouse.menu.wardrobe;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import net.fabricmc.fabric.api.client.rendering.v1.RenderStateDataKey;
 import net.minecraft.SharedConstants;
@@ -23,6 +25,8 @@ import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.player.PlayerModelType;
+import net.minecraft.world.entity.player.PlayerSkin;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomModelData;
@@ -47,6 +51,56 @@ class WardrobeObserverTest {
 		clientSide.setAccessible(true);
 		clientSide.setBoolean(level, true);
 		wearer = withoutConstructor(RemotePlayer.class);
+	}
+
+	@Test
+	void mantisUsesLiveMarkerForTheArmPairWithoutARigidBeltFallback() {
+		var marker = passenger();
+		var source = new Display.ItemDisplay(EntityTypes.ITEM_DISPLAY, level);
+		var stack = stack("minehouse-cosmetics:afterlife_mantis", 0, "belt");
+		receiveItemData(source, marker, stack);
+		var state = new State();
+		state.skin = PlayerSkin.insecure(null, null, null, PlayerModelType.WIDE);
+		var ids = new ArrayList<Identifier>();
+		var head = new ItemStack(Items.IRON_HELMET);
+		state.headEquipment = head;
+		var pack = passenger();
+		var packStack = stack("minehouse-cosmetics:pack", 1, "backpack");
+		pack.getSlot(0).set(packStack);
+		Function<Identifier, ItemStackRenderState> bakeLimb = id -> {
+			ids.add(id);
+			var out = new ItemStackRenderState();
+			out.newLayer();
+			return out;
+		};
+
+		WardrobeSelf.extractObserved(head, List.of(marker, pack), state, 23, state::bake, bakeLimb);
+		assertTrue(ids.isEmpty(), "an unmarked belt stack must not activate limbs");
+		assertNull(state.stack(WardrobeSelf.BELT), "not a rigid belt even without the marker tag");
+		stack = stack.copy();
+		stack.set(DataComponents.CUSTOM_MODEL_DATA, new CustomModelData(List.of(), List.of(),
+				List.of("f0", "belt", "limbs"), List.of()));
+		receiveItemData(source, marker, stack);
+		assertNull(marker.itemRenderState());
+		assertTrue(WardrobeSelf.isCosmeticDisplay(marker));
+		WardrobeSelf.extractObserved(head, List.of(pack, marker), state, 95, state::bake, bakeLimb);
+		assertEquals(List.of(Identifier.parse("minehouse-menu:elemental/mantis/right_arm_wide/f0"),
+				Identifier.parse("minehouse-menu:elemental/mantis/left_arm_wide/f0")), ids);
+		assertEquals(2, state.getData(ElementalLimbLayer.MODELS).size());
+		assertNull(state.stack(WardrobeSelf.BELT));
+		assertFalse(WardrobeSelf.hidesLegs(state));
+		assertSame(head, state.headEquipment);
+		assertSame(packStack, state.stack(WardrobeSelf.BACKPACK));
+
+		var missing = new State();
+		missing.skin = state.skin;
+		WardrobeSelf.extractObserved(head, List.of(marker), missing, 96, (out, item) -> fail("no rigid fallback"), id -> null);
+		assertNull(missing.getData(ElementalLimbLayer.MODELS));
+		receiveItemData(source, marker, ItemStack.EMPTY);
+		var removed = new State();
+		removed.skin = state.skin;
+		WardrobeSelf.extractObserved(head, List.of(marker), removed, 97, removed::bake, id -> fail("removed marker"));
+		assertNull(removed.getData(ElementalLimbLayer.MODELS));
 	}
 
 	@Test
@@ -196,7 +250,7 @@ class WardrobeObserverTest {
 		} else if (!head.isEmpty()) {
 			state.bake(state.headItem, head);
 		}
-		WardrobeSelf.extractObserved(head, List.of(passengers), state, state::bake);
+		WardrobeSelf.extractObserved(head, List.of(passengers), state, 0, state::bake, id -> fail("unexpected limb model"));
 		return state;
 	}
 

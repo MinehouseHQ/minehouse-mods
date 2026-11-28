@@ -2,14 +2,21 @@ package pro.minehouse.menu.wardrobe;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.model.geom.builders.CubeDeformation;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.player.PlayerModel;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.resources.Identifier;
+import net.fabricmc.fabric.api.client.rendering.v1.RenderStateDataKey;
 import net.minecraft.world.entity.Pose;
+import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
@@ -51,6 +58,86 @@ class ElementalLimbLayerTest {
 	}
 
 	@Test
+	void mantisResolvesOnlyItsTwoStaticArmsAtAnyLoopPhase() {
+		assertEquals("mantis", ElementalLimbLayer.kind("afterlife_mantis"));
+		for (boolean slim : new boolean[] {true, false}) {
+			String suffix = slim ? "" : "_wide";
+			var expected = List.of("right_arm", "left_arm").stream()
+					.map(arm -> Identifier.parse("minehouse-menu:elemental/mantis/" + arm + suffix + "/f0")).toList();
+			for (int frame : new int[] {0, 23, 95}) {
+				var ids = new ArrayList<Identifier>();
+				var pair = ElementalLimbLayer.resolve("mantis", slim, frame, id -> {
+					ids.add(id);
+					var out = new ItemStackRenderState();
+					out.newLayer();
+					return out;
+				});
+				assertEquals(expected, ids);
+				assertEquals(List.of(ElementalLimbLayer.Limb.RIGHT_ARM, ElementalLimbLayer.Limb.LEFT_ARM),
+						pair.stream().map(ElementalLimbLayer.LimbModel::limb).toList());
+			}
+		}
+	}
+
+	@Test
+	void missingMantisArmSuppressesTheEntirePair() {
+		assertNull(ElementalLimbLayer.resolve("mantis", true, 23, id -> {
+			if (id.getPath().contains("left_arm")) return null;
+			var out = new ItemStackRenderState();
+			out.newLayer();
+			return out;
+		}));
+	}
+
+	@Test
+	void mantisSubmitsAtTheTwoIndependentlyPosedArms() {
+		boolean slim = true;
+		var model = new PlayerModel(LayerDefinition.create(PlayerModel.createMesh(CubeDeformation.NONE, slim), 64, 64).bakeRoot(), slim);
+		var drew = new EnumMap<ElementalLimbLayer.Limb, Matrix4f>(ElementalLimbLayer.Limb.class);
+		var state = new AvatarRenderState() {
+			@Override @SuppressWarnings("unchecked")
+			public <T> T getData(RenderStateDataKey<T> key) {
+				assertSame(ElementalLimbLayer.MODELS, key);
+				return (T) ElementalLimbLayer.resolve("mantis", slim, 23, id -> {
+					var side = id.getPath().contains("right_arm") ? ElementalLimbLayer.Limb.RIGHT_ARM : ElementalLimbLayer.Limb.LEFT_ARM;
+					var out = new ItemStackRenderState() {
+						@Override public void submit(PoseStack poses, SubmitNodeCollector nodes, int light, int overlay, int outline) {
+							assertNull(drew.put(side, new Matrix4f(poses.last().pose())), "arm submitted twice");
+						}
+					};
+					out.newLayer();
+					return out;
+				});
+			}
+		};
+		state.pose = Pose.CROUCHING;
+		state.isCrouching = true;
+		state.walkAnimationPos = 2.1f;
+		state.walkAnimationSpeed = 0.6f;
+		model.setupAnim(state);
+		model.root().yRot = 0.27f;
+		model.rightArm.xRot -= 0.9f;
+		model.leftArm.zRot += 0.3f;
+		new ElementalLimbLayer(() -> model).submit(new PoseStack(), null, 0, state, 0, 0);
+		assertEquals(2, drew.size());
+		for (var side : List.of(ElementalLimbLayer.Limb.RIGHT_ARM, ElementalLimbLayer.Limb.LEFT_ARM)) {
+			var expected = new PoseStack();
+			model.root().translateAndRotate(expected);
+			(side == ElementalLimbLayer.Limb.RIGHT_ARM ? model.rightArm : model.leftArm).translateAndRotate(expected);
+			expected.scale(1, -1, 1);
+			assertEquals(expected.last().pose(), drew.get(side));
+		}
+	}
+
+	@Test
+	void onlyOriginalElementalsAreEligibleForTrails() {
+		assertNull(ElementalLimbLayer.animatedKind("afterlife_mantis"));
+		for (String theme : List.of("ember", "rime", "end")) {
+			assertEquals(theme, ElementalLimbLayer.animatedKind("elemental_" + theme));
+		}
+	}
+
+	@Test
 	void resolvesAllFourPartsOrDrawsNothing() {
 		var ids = new java.util.ArrayList<Identifier>();
 		var partModels = ElementalLimbLayer.resolve("rime", false, 23, id -> {
@@ -67,6 +154,7 @@ class ElementalLimbLayerTest {
 			if (!id.getPath().contains("left_leg")) out.newLayer();
 			return out;
 		}));
-		assertNull(ElementalLimbLayer.resolve("end", true, 96, id -> fail("no such frame")));
+		assertNull(ElementalLimbLayer.resolve("end", true, 96, id -> fail("no such End frame")));
+		assertNull(ElementalLimbLayer.resolve("ember", true, 288, id -> fail("no such Ember frame")));
 	}
 }

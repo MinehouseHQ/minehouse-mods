@@ -28,7 +28,6 @@ import pro.minehouse.menu.mixin.LayerRenderStateAccess;
 
 /** Independent viewmodel overlay; it never resolves from an item in the player's inventory. */
 public final class FirstPersonElementals {
-	private static final int FRAMES = 96;
 	// Model identities change on a resource reload. Old bakes can be collected without a reload hook.
 	private static final WeakHashMap<ItemModel, ItemStackRenderState> reflectedFrames = new WeakHashMap<>();
 
@@ -45,9 +44,13 @@ public final class FirstPersonElementals {
 	}
 
 	static Identifier modelId(String kind, HumanoidArm arm, PlayerModelType width, long gameTick) {
+		return modelId(kind, arm, width, gameTick, 0);
+	}
+
+	static Identifier modelId(String kind, HumanoidArm arm, PlayerModelType width, long gameTick, float partial) {
 		String part = arm == HumanoidArm.RIGHT ? "right_arm" : "left_arm";
 		String suffix = width == PlayerModelType.WIDE ? "_wide" : "";
-		return Identifier.fromNamespaceAndPath("minehouse-menu", "elemental/" + kind + "/" + part + suffix + "/f" + Math.floorMod(gameTick, FRAMES));
+		return Identifier.fromNamespaceAndPath("minehouse-menu", "elemental/" + kind + "/" + part + suffix + "/f" + ElementalLimbLayer.renderFrame(kind, gameTick, partial));
 	}
 
 	/** Overlay only on the vanilla empty hand. Check both snapshots to cover the swap animation. */
@@ -71,7 +74,8 @@ public final class FirstPersonElementals {
 				|| wearer.isSpectator() || wearer.isInvisible() || !part.visible || part.skipDraw) return;
 		String kind = equipped(WardrobeNet.state);
 		if (kind == null) return;
-		ItemStackRenderState frame = frame(mc, modelId(kind, arm, width, wearer.level().getGameTime()));
+		ItemStackRenderState frame = frame(mc, modelId(kind, arm, width, wearer.level().getGameTime(),
+				mc.getDeltaTracker().getGameTimeDeltaPartialTick(false)));
 		if (frame == null) return;
 		pose.pushPose();
 		try {
@@ -79,6 +83,11 @@ public final class FirstPersonElementals {
 			// matrices here that are not present in the plain PartPose fields.
 			part.translateAndRotate(pose);
 			pose.scale(1, -1, 1);
+			String sleeve = arm == HumanoidArm.RIGHT ? "right_sleeve" : "left_sleeve";
+			if (part.hasChild(sleeve)) {
+				float scale = ElementalSkinFit.activeScale(part.getChild(sleeve), true);
+				ElementalSkinFit.arm(pose, arm, width == PlayerModelType.SLIM, scale);
+			}
 			frame.submit(pose, nodes, light, overlay, 0);
 		} finally {
 			pose.popPose();

@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.ArrayList;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
@@ -151,8 +152,9 @@ public final class WardrobeSelf {
 			return;
 		}
 		if (avatar != mc.player) {
-			extractObserved(avatar.getItemBySlot(EquipmentSlot.HEAD), avatar.getPassengers(), state,
-					(out, stack) -> mc.getItemModelResolver().updateForTopItem(out, stack, ItemDisplayContext.HEAD, mc.level, null, 0));
+			extractObserved(avatar.getItemBySlot(EquipmentSlot.HEAD), avatar.getPassengers(), state, avatar.level().getGameTime(),
+					(out, stack) -> mc.getItemModelResolver().updateForTopItem(out, stack, ItemDisplayContext.HEAD, mc.level, null, 0),
+					id -> ElementalLimbLayer.bake(mc, id));
 			return;
 		}
 		WardrobeNet.State net = WardrobeNet.state;
@@ -223,8 +225,10 @@ public final class WardrobeSelf {
 		String belt = worn.get("belt");
 		String elemental = ElementalLimbLayer.kind(belt);
 		if (elemental != null) {
-			// Elemental belts have no rigid waist display or server-selected limb timeline.
-			ElementalLimbLayer.extract(state, elemental, ElementalLimbLayer.loopFrame(avatar.level().getGameTime()));
+			// Limb belts have no rigid waist display or server-selected limb timeline. The selected belt
+			// can be worn or a private try-on.
+			ElementalLimbLayer.extract(state, elemental, ElementalLimbLayer.renderFrame(elemental, avatar.level().getGameTime()),
+					id -> ElementalLimbLayer.bake(mc, id));
 		} else if (belt != null && visible(state)) {
 			WardrobeNet.Item item = net.item(belt);
 			CosmeticMotion.Pick beltPick = CosmeticMotion.worn(avatar.getId(), item, fittingRoom);
@@ -264,8 +268,8 @@ public final class WardrobeSelf {
 	}
 
 	/** Resolve the received stack as-is: a server may hold a frame or jump to another clip. */
-	static void extractObserved(ItemStack head, List<Entity> passengers, AvatarRenderState state,
-			BiConsumer<ItemStackRenderState, ItemStack> bake) {
+	static void extractObserved(ItemStack head, List<Entity> passengers, AvatarRenderState state, long gameTime,
+			BiConsumer<ItemStackRenderState, ItemStack> bake, Function<Identifier, ItemStackRenderState> bakeLimb) {
 		// Vanilla already resolved the received HEAD stack. Only migrate old-server shoulder poses.
 		Identifier headModel = head.get(DataComponents.ITEM_MODEL);
 		boolean cosmeticHead = !state.headItem.isEmpty() && headModel != null && WardrobeNet.NS.equals(headModel.getNamespace());
@@ -299,9 +303,10 @@ public final class WardrobeSelf {
 			String elemental = belt && WardrobeNet.NS.equals(itemModel.getNamespace()) ? ElementalLimbLayer.kind(itemModel.getPath()) : null;
 			if (elemental != null) {
 				if ("limbs".equals(cmd.getString(2))) {
-					// Identity is tracked; both clients sample the same level-clock loop as the wearer.
-					int frame = ElementalLimbLayer.loopFrame(display.level().getGameTime());
-					ElementalLimbLayer.extract(state, elemental, frame);
+					// The marker carries identity only. Sample the same level-clock loop as the wearer;
+					// static belts resolve f0 independently of the sampled phase.
+					int frame = ElementalLimbLayer.renderFrame(elemental, gameTime);
+					ElementalLimbLayer.extract(state, elemental, frame, bakeLimb);
 				}
 				continue;
 			}

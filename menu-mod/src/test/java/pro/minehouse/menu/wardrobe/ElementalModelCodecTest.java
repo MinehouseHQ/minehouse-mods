@@ -13,9 +13,34 @@ import net.minecraft.server.Bootstrap;
 import net.minecraft.util.PlaceholderLookupProvider;
 import net.minecraft.util.StrictJsonParser;
 import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class ElementalModelCodecTest {
+    @Test
+    void mantisHasExactlyFourF0ArmVariantsWithNativeModels() throws Exception {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        ItemModels.bootstrap();
+        var ops = new PlaceholderLookupProvider(ClientRegistryLayer.createRegistryAccess().compositeAccess())
+                .createSerializationContext(JsonOps.INSTANCE);
+        for (String arm : List.of("right_arm", "left_arm", "right_arm_wide", "left_arm_wide")) {
+            String key = "elemental/mantis/" + arm + "/f0";
+            try (var item = resource("items/" + key + ".json"); var mesh = resource("models/" + key + ".json")) {
+                var json = StrictJsonParser.parse(item);
+                assertEquals("minehouse-menu:" + key, json.getAsJsonObject().getAsJsonObject("model").get("model").getAsString());
+                assertNotNull(ClientItem.CODEC.parse(ops, json).getOrThrow(), key);
+                assertNotNull(CuboidModel.fromStream(mesh), key);
+            }
+        }
+        for (String path : List.of("right_arm/f1", "left_arm_wide/f95", "right_leg/f0", "left_leg/f0", "step/f0")) {
+            for (String type : List.of("items", "models")) {
+                assertNull(getClass().getResource("/assets/minehouse-menu/" + type + "/elemental/mantis/" + path + ".json"));
+            }
+        }
+    }
+
     @Test
     void allLimbAndStepAssetsLoadWithTheNativeCodecs() throws Exception {
         SharedConstants.tryDetectVersion();
@@ -25,7 +50,9 @@ class ElementalModelCodecTest {
                 .createSerializationContext(JsonOps.INSTANCE);
         for (String theme : List.of("ember", "rime", "end")) {
             for (String part : List.of("right_arm", "left_arm", "right_arm_wide", "left_arm_wide", "right_leg", "left_leg", "step")) {
-                for (int frame = 0; frame < (part.equals("step") ? 37 : 96); frame++) {
+                int count = part.equals("step") ? 109 : 288;
+                if (theme.equals("end")) count = part.equals("step") ? 37 : 96;
+                for (int frame = 0; frame < count; frame++) {
                     String path = "elemental/" + theme + "/" + part + "/f" + frame + ".json";
                     try (var item = resource("items/" + path); var mesh = resource("models/" + path)) {
                         assertNotNull(ClientItem.CODEC.parse(ops, StrictJsonParser.parse(item)).getOrThrow(), path);

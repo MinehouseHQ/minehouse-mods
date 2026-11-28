@@ -21,6 +21,7 @@ import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.client.resources.model.geometry.ItemQuads;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.PlayerModelType;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
@@ -28,10 +29,13 @@ import net.minecraft.world.item.Items;
 import pro.minehouse.menu.mixin.ItemStackRenderStateAccess;
 import pro.minehouse.menu.mixin.LayerRenderStateAccess;
 
-/** Elemental belts dress the avatar's four posed limbs, not the waist. */
+/** Client-rendered belts dress the avatar's posed limbs, not the waist. */
 final class ElementalLimbLayer extends RenderLayer<AvatarRenderState, PlayerModel> {
-	static final RenderStateDataKey<List<ItemStackRenderState>> MODELS = RenderStateDataKey.create(() -> "minehouse:elemental_limbs");
+	record LimbModel(Limb limb, ItemStackRenderState model) {}
+	static final RenderStateDataKey<List<LimbModel>> MODELS = RenderStateDataKey.create(() -> "minehouse:elemental_limbs");
+	private static final String MANTIS = "mantis";
 	private static final int FRAMES = 96;
+	private static final int SMOOTH_SAMPLES_PER_TICK = 3;
 	// Plain baked cuboid models are immutable and their identities are replaced on pack reload.
 	private static final WeakHashMap<CuboidItemModelWrapper, ItemStackRenderState> reflected = new WeakHashMap<>();
 
@@ -40,6 +44,10 @@ final class ElementalLimbLayer extends RenderLayer<AvatarRenderState, PlayerMode
 	}
 
 	static String kind(String id) {
+		return "afterlife_mantis".equals(id) ? MANTIS : animatedKind(id);
+	}
+
+	static String animatedKind(String id) {
 		return switch (id) {
 			case "elemental_ember" -> "ember";
 			case "elemental_rime" -> "rime";
@@ -53,26 +61,46 @@ final class ElementalLimbLayer extends RenderLayer<AvatarRenderState, PlayerMode
 		return Math.floorMod(gameTime, FRAMES);
 	}
 
-	static List<ItemStackRenderState> resolve(String kind, boolean slim, int frame,
+	static int samplesPerTick(String kind) {
+		return "end".equals(kind) ? 1 : SMOOTH_SAMPLES_PER_TICK;
+	}
+
+	static int frameAtTick(String kind, int tick, float partial) {
+		int samples = samplesPerTick(kind);
+		return tick * samples + Math.clamp((int) (partial * samples), 0, samples - 1);
+	}
+
+	static int renderFrame(String kind, long tick, float partial) {
+		return frameAtTick(kind, loopFrame(tick), partial);
+	}
+
+	static int renderFrame(String kind, long tick) {
+		Minecraft mc = Minecraft.getInstance();
+		return renderFrame(kind, tick, mc == null ? 0f : mc.getDeltaTracker().getGameTimeDeltaPartialTick(false));
+	}
+
+	static List<LimbModel> resolve(String kind, boolean slim, int frame,
 			Function<Identifier, ItemStackRenderState> bake) {
-		if (frame < 0 || frame >= FRAMES) return null;
-		var models = new ArrayList<ItemStackRenderState>(Limb.ALL.length);
-		for (Limb limb : Limb.ALL) {
+		boolean mantis = MANTIS.equals(kind);
+		if (mantis) frame = 0;
+		else if (frame < 0 || frame >= FRAMES * samplesPerTick(kind)) return null;
+		var limbs = mantis ? Limb.ARMS : Limb.ALL;
+		var models = new ArrayList<LimbModel>(limbs.length);
+		for (Limb limb : limbs) {
 			var out = bake.apply(limb.itemId(kind, slim, frame));
 			if (out == null || out.isEmpty()) return null;
-			models.add(out);
+			models.add(new LimbModel(limb, out));
 		}
 		return models;
 	}
 
-	static void extract(AvatarRenderState state, String kind, int frame) {
+	static void extract(AvatarRenderState state, String kind, int frame, Function<Identifier, ItemStackRenderState> bake) {
 		if (!visible(state) || state.skin == null) return;
-		Minecraft mc = Minecraft.getInstance();
-		List<ItemStackRenderState> models = resolve(kind, state.skin.model() == PlayerModelType.SLIM, frame, id -> bake(mc, id));
+		var models = resolve(kind, state.skin.model() == PlayerModelType.SLIM, frame, bake);
 		if (models != null) state.setData(MODELS, models);
 	}
 
-	private static ItemStackRenderState bake(Minecraft mc, Identifier id) {
+	static ItemStackRenderState bake(Minecraft mc, Identifier id) {
 		// Missing models and non-cuboid item overrides are not valid elemental geometry.
 		if (!(mc.getModelManager().getItemModel(id) instanceof CuboidItemModelWrapper model)) return null;
 		return reflected.computeIfAbsent(model, ignored -> {
@@ -102,15 +130,18 @@ final class ElementalLimbLayer extends RenderLayer<AvatarRenderState, PlayerMode
 
 	@Override
 	public void submit(PoseStack poses, SubmitNodeCollector collector, int light, AvatarRenderState state, float yRot, float xRot) {
-		List<ItemStackRenderState> models = state.getData(MODELS);
-		if (models == null || !visible(state)) return;
+		var models = state.getData(MODELS);
+		if (models == null || !visible(state) || state.skin == null) return;
 		PlayerModel model = getParentModel();
-		for (Limb limb : Limb.ALL) {
+		boolean slim = state.skin.model() == PlayerModelType.SLIM;
+		for (LimbModel attached : models) {
+			Limb limb = attached.limb();
 			ModelPart part = limb.part(model);
 			if (!model.root().visible || !part.visible || part.skipDraw) continue;
 			poses.pushPose();
 			limbFrame(model, part, poses);
-			models.get(limb.ordinal()).submit(poses, collector, light, OverlayTexture.NO_OVERLAY, state.outlineColor);
+			limb.fitSkin(model, poses, slim);
+			attached.model().submit(poses, collector, light, OverlayTexture.NO_OVERLAY, state.outlineColor);
 			poses.popPose();
 		}
 	}
@@ -126,6 +157,7 @@ final class ElementalLimbLayer extends RenderLayer<AvatarRenderState, PlayerMode
 		RIGHT_ARM("right_arm", true), LEFT_ARM("left_arm", true), RIGHT_LEG("right_leg", false), LEFT_LEG("left_leg", false);
 
 		private static final Limb[] ALL = values();
+		private static final Limb[] ARMS = { RIGHT_ARM, LEFT_ARM };
 		private final String path;
 		private final boolean arm;
 
@@ -146,6 +178,19 @@ final class ElementalLimbLayer extends RenderLayer<AvatarRenderState, PlayerMode
 				case RIGHT_LEG -> model.rightLeg;
 				case LEFT_LEG -> model.leftLeg;
 			};
+		}
+
+		void fitSkin(PlayerModel model, PoseStack poses, boolean slim) {
+			ModelPart shell = switch (this) {
+				case RIGHT_ARM -> model.rightSleeve;
+				case LEFT_ARM -> model.leftSleeve;
+				case RIGHT_LEG -> model.rightPants;
+				case LEFT_LEG -> model.leftPants;
+			};
+			HumanoidArm side = this == RIGHT_ARM || this == RIGHT_LEG ? HumanoidArm.RIGHT : HumanoidArm.LEFT;
+			float scale = ElementalSkinFit.activeScale(shell, false);
+			if (arm) ElementalSkinFit.arm(poses, side, slim, scale);
+			else ElementalSkinFit.leg(poses, side, scale);
 		}
 	}
 }
