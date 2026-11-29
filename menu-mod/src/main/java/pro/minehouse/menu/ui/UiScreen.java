@@ -51,6 +51,7 @@ import pro.minehouse.menu.wardrobe.WardrobePreview;
  */
 public final class UiScreen extends Screen implements Fitting {
 	private static final Identifier COIN = Identifier.fromNamespaceAndPath("minehouse-menu", "textures/gui/coin.png");
+	private static final Identifier ENDER_COIN = Identifier.fromNamespaceAndPath("minehouse-menu", "textures/gui/ender_coin.png");
 	private static final int EDGE = 8;
 
 	private record Panel(String at, int width, Node node) {
@@ -936,10 +937,10 @@ public final class UiScreen extends Screen implements Fitting {
 			MutableComponent c = styled(line, bold);
 			// An old price, crossed out (item shop, client 1.67.0).
 			if (strike) c = c.withStyle(st -> st.withStrikethrough(true));
-			int w = font.width(c) + (n.flag("coin") ? UiTree.COIN_GAP + UiTree.COIN : 0);
+			int w = font.width(c) + (n.coin() ? UiTree.COIN_GAP + UiTree.COIN : 0);
 			int x = align.equals("center") ? n.x + (n.w - w) / 2 : align.equals("right") ? n.x + n.w - w : n.x;
 			g.text(font, c, x, y, color, false);
-			if (n.flag("coin")) coin(g, x + font.width(c) + UiTree.COIN_GAP, y - 1);
+			if (n.coin()) coin(g, x + font.width(c) + UiTree.COIN_GAP, y - 1, n.enderCoin());
 			y += UiTree.LINE;
 		}
 	}
@@ -970,11 +971,11 @@ public final class UiScreen extends Screen implements Fitting {
 			}
 		}
 		fg = color(n, "color", fg);
-		int w = font.width(label) + (n.flag("coin") ? UiTree.COIN_GAP + UiTree.COIN : 0);
+		int w = font.width(label) + (n.coin() ? UiTree.COIN_GAP + UiTree.COIN : 0);
 		int x = style.equals("link") ? n.x + n.w - w - 2 : n.x + (n.w - w) / 2;
 		int y = n.y + (n.h - 8) / 2;
 		g.text(font, label, x, y, fg, false);
-		if (n.flag("coin")) coin(g, x + font.width(label) + UiTree.COIN_GAP, y - 1);
+		if (n.coin()) coin(g, x + font.width(label) + UiTree.COIN_GAP, y - 1, n.enderCoin());
 	}
 
 	/** A text field: a dark box, the text (or the grey placeholder) and a blinking caret while it has the keyboard. */
@@ -1448,8 +1449,8 @@ public final class UiScreen extends Screen implements Fitting {
 		}
 	}
 
-	private void coin(GuiGraphicsExtractor g, int x, int y) {
-		g.blit(RenderPipelines.GUI_TEXTURED, COIN, x, y, 0.0F, 0.0F, UiTree.COIN, UiTree.COIN, 16, 16, 16, 16, 0xFFFFFFFF);
+	private void coin(GuiGraphicsExtractor g, int x, int y, boolean ender) {
+		g.blit(RenderPipelines.GUI_TEXTURED, ender ? ENDER_COIN : COIN, x, y, 0.0F, 0.0F, UiTree.COIN, UiTree.COIN, 16, 16, 16, 16, 0xFFFFFFFF);
 	}
 
 	private void drawMarkers(GuiGraphicsExtractor g, int mx, int my) {

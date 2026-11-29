@@ -94,6 +94,15 @@ public final class UiTree {
 			return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isBoolean() && e.getAsBoolean();
 		}
 
+		/** A coin after the text: {@code coin: true} (MineHouse Coins) or {@code coin: "ender"} (Ender Coins, client 1.77.0). */
+		public boolean coin() {
+			return flag("coin") || "ender".equals(str("coin"));
+		}
+
+		public boolean enderCoin() {
+			return "ender".equals(str("coin"));
+		}
+
 		public JsonObject obj(String key) {
 			JsonElement e = json.get(key);
 			return e != null && e.isJsonObject() ? e.getAsJsonObject() : null;
@@ -164,7 +173,7 @@ public final class UiTree {
 	private int textWidth(Node n) {
 		String text = n.str("text", "");
 		int w = measure.width(text, n.flag("bold"));
-		return n.flag("coin") ? w + COIN_GAP + COIN : w;
+		return n.coin() ? w + COIN_GAP + COIN : w;
 	}
 
 	/** The lines with "…" at the end of the last one, cut so it still fits. */
