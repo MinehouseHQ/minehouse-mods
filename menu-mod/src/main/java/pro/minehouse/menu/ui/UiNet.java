@@ -123,6 +123,7 @@ public final class UiNet {
 			if (context.client().gui.screen() instanceof UiScreen screen && screen.id().equals(payload.id())) screen.closeByServer();
 		});
 		if ("ui".equals(System.getProperty("minehouse.selftest"))) UiSelfTest.register();
+		if ("shop".equals(System.getProperty("minehouse.selftest"))) ShopSelfTest.register();
 	}
 
 	/** Shows a window: updates it if it is open, opens it if the server says so. */

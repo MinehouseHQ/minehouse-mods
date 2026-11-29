@@ -209,6 +209,7 @@ public final class UiScreen extends Screen implements Fitting {
 			}
 		}
 		if (sliding != null && !sliders.containsKey(sliding)) sliding = null;
+		java.util.Set<String> hadFields = new java.util.HashSet<>(fields.keySet());
 		fields.keySet().retainAll(seen.keySet());
 		for (Map.Entry<String, UiField> e : seen.entrySet()) {
 			UiField now = e.getValue();
@@ -217,11 +218,11 @@ public final class UiScreen extends Screen implements Fitting {
 			else was.max = now.max;
 		}
 		if (focused != null && !fields.containsKey(focused)) focused = null;
-		if (firstRead) {
-			for (Panel p : panels) {
-				Node f = firstFocus(p.node());
-				if (f != null && focused == null) focused = f.id;
-			}
+		// A "focus" field takes the keyboard when the window opens, and when an update brings it in
+		// (the item shop's «В подарок» shows the nickname field; client 1.67.0).
+		for (Panel p : panels) {
+			Node f = firstFocus(p.node());
+			if (f != null && focused == null && (firstRead || !hadFields.contains(f.id))) focused = f.id;
 		}
 		firstRead = false;
 	}
@@ -678,8 +679,11 @@ public final class UiScreen extends Screen implements Fitting {
 		int color = color(n, "color", Theme.FG);
 		String align = n.str("align", "left");
 		int y = n.y;
+		boolean strike = n.flag("strike");
 		for (String line : n.lines) {
-			Component c = styled(line, bold);
+			MutableComponent c = styled(line, bold);
+			// An old price, crossed out (item shop, client 1.67.0).
+			if (strike) c = c.withStyle(st -> st.withStrikethrough(true));
 			int w = font.width(c) + (n.flag("coin") ? UiTree.COIN_GAP + UiTree.COIN : 0);
 			int x = align.equals("center") ? n.x + (n.w - w) / 2 : align.equals("right") ? n.x + n.w - w : n.x;
 			g.text(font, c, x, y, color, false);
