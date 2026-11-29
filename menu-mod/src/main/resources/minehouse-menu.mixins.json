@@ -9,6 +9,7 @@
     "EntityRenderDispatcherMixin",
     "EquipmentAssetsAccess",
     "FirstPersonHandsAndItemsRendererMixin",
+    "GhostWingsMixin",
     "GuiMixin",
     "HttpUtilMixin",
     "LivingEntityRendererMixin",
