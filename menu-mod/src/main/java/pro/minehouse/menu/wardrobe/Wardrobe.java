@@ -22,7 +22,7 @@ import pro.minehouse.menu.MinehouseMenu;
 
 /** The wardrobe: key O (or «Гардероб» in the server menu) on servers with MineHouse Cosmetics. */
 public final class Wardrobe {
-	private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("minehouse", "keys"));
+	public static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("minehouse", "keys"));
 	private static KeyMapping key;
 
 	private Wardrobe() {

@@ -136,6 +136,11 @@ public final class FeedShots {
 		});
 	}
 
+	/** The server takes screenshots (for the feed or for reports). */
+	public static boolean available() {
+		return on;
+	}
+
 	/** F2 was pressed (ScreenshotMixin). Vanilla writes the file on another thread; we find it there. */
 	public static void taken(File gameDirectory) {
 		if (!on) {
