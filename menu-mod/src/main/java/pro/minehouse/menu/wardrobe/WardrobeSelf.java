@@ -57,8 +57,6 @@ public final class WardrobeSelf {
 	static final RenderStateDataKey<ItemStackRenderState> BELT = RenderStateDataKey.create(() -> "minehouse:belt");
 	/** The belt takes the legs away (spider legs): see PlayerModelMixin. */
 	static final RenderStateDataKey<Boolean> HIDE_LEGS = RenderStateDataKey.create(() -> "minehouse:hide_legs");
-	/** The local player hid their armor: their elytra is drawn at 10% opacity (GhostWings). */
-	static final RenderStateDataKey<Boolean> GHOST_WINGS = RenderStateDataKey.create(() -> "minehouse:ghost_wings");
 	static final RenderStateDataKey<List<ItemStackRenderState>> EXTRA_HATS = RenderStateDataKey.create(() -> "minehouse:extra_hats");
 	static final RenderStateDataKey<List<ItemStackRenderState>> EXTRA_BACKPACKS = RenderStateDataKey.create(() -> "minehouse:extra_backpacks");
 	static final RenderStateDataKey<List<ItemStackRenderState>> EXTRA_BELTS = RenderStateDataKey.create(() -> "minehouse:extra_belts");
@@ -144,7 +142,6 @@ public final class WardrobeSelf {
 		state.setData(BELT, null);
 		state.setData(ElementalLimbLayer.MODELS, null);
 		state.setData(HIDE_LEGS, null);
-		state.setData(GHOST_WINGS, null);
 		state.setData(EXTRA_HATS, new ArrayList<>());
 		state.setData(EXTRA_BACKPACKS, new ArrayList<>());
 		state.setData(EXTRA_BELTS, new ArrayList<>());
@@ -166,7 +163,6 @@ public final class WardrobeSelf {
 		}
 		if (net.armorVisibility() == ArmorVisibility.HIDDEN) {
 			hideWornArmor(state);
-			if (underGlider(state)) state.setData(GHOST_WINGS, true);
 		}
 		Map<String, String> worn = net.worn();
 		boolean fittingRoom = mc.gui.screen() instanceof Fitting f && f.fittingScene();
@@ -358,10 +354,13 @@ public final class WardrobeSelf {
 	}
 
 	/** Vanilla extracted these display stacks from the player. Remove the whole armor-layer input
-	 * (base, trim and glint), before applying hats/belts. Leave gliders and non-armor head items alone. */
+	 * (base, trim and glint), before applying hats/belts. Like the server (Cosmetics 0.49.0), a chest
+	 * glider shows only while gliding, so wings and capes show while standing. Non-armor head items stay. */
 	private static void hideWornArmor(AvatarRenderState state) {
 		if (state.headEquipment.is(ItemTags.HEAD_ARMOR)) state.headEquipment = ItemStack.EMPTY;
-		if (!underGlider(state) && state.chestEquipment.is(ItemTags.CHEST_ARMOR)) state.chestEquipment = ItemStack.EMPTY;
+		if (underGlider(state) ? !state.hasPose(Pose.FALL_FLYING) : state.chestEquipment.is(ItemTags.CHEST_ARMOR)) {
+			state.chestEquipment = ItemStack.EMPTY;
+		}
 		if (state.legsEquipment.is(ItemTags.LEG_ARMOR)) state.legsEquipment = ItemStack.EMPTY;
 		if (state.feetEquipment.is(ItemTags.FOOT_ARMOR)) state.feetEquipment = ItemStack.EMPTY;
 	}
@@ -371,11 +370,6 @@ public final class WardrobeSelf {
 		state.setData(HIDE_LEGS, true);
 		state.legsEquipment = ItemStack.EMPTY;
 		state.feetEquipment = ItemStack.EMPTY;
-	}
-
-	/** Whether this is the local player with hidden armor (their elytra is a ghost). */
-	static boolean ghostWings(AvatarRenderState state) {
-		return Boolean.TRUE.equals(state.getData(GHOST_WINGS));
 	}
 
 	/** Whether this player's legs are hidden by their belt. */
