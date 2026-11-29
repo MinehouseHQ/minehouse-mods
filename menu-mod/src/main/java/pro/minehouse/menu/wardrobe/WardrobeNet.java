@@ -23,6 +23,7 @@ import net.minecraft.resources.Identifier;
 import pro.minehouse.menu.MinehouseMenu;
 import pro.minehouse.wardrobe.AnimationFrames;
 import pro.minehouse.wardrobe.IskrikTimeline;
+import pro.minehouse.wardrobe.LumaFrame;
 
 /**
  * The wardrobe channel of the MineHouse Cosmetics server mod. One JSON string each way; the
@@ -118,6 +119,10 @@ public final class WardrobeNet {
 			return IskrikTimeline.matches(id, frames, fps) || minerGlints();
 		}
 
+		boolean crownLuma() {
+			return "luma".equals(id) && "hat".equals(slot) && clips.containsKey("orbit");
+		}
+
 		private boolean minerGlints() {
 			return id.equals("field_belt") && frames == 36 && fps == 20 && clips.isEmpty();
 		}
@@ -185,6 +190,7 @@ public final class WardrobeNet {
 	/** The last state the server sent, or null on servers without the wardrobe. */
 	static State state;
 	static AnimationFrames animation;
+	static LumaFrame luma;
 
 	private WardrobeNet() {
 	}
@@ -192,6 +198,8 @@ public final class WardrobeNet {
 	public static void init() {
 		PayloadTypeRegistry.clientboundPlay().register(AnimationFrames.TYPE, AnimationFrames.CODEC.cast());
 		ClientPlayNetworking.registerGlobalReceiver(AnimationFrames.TYPE, (payload, context) -> animation = payload);
+		PayloadTypeRegistry.clientboundPlay().register(LumaFrame.TYPE, LumaFrame.CODEC.cast());
+		ClientPlayNetworking.registerGlobalReceiver(LumaFrame.TYPE, (payload, context) -> luma = payload);
 		PayloadTypeRegistry.clientboundPlay().register(FittingEnd.TYPE, FittingEnd.CODEC.cast());
 		PayloadTypeRegistry.clientboundPlay().register(MultiWear.TYPE, MultiWear.CODEC.cast());
 		PayloadTypeRegistry.clientboundPlay().register(PetFocus.TYPE, PetFocus.CODEC.cast());
@@ -209,6 +217,7 @@ public final class WardrobeNet {
 	static void reset() {
 		state = null;
 		animation = null;
+		luma = null;
 		CosmeticMotion.reset();
 		FrameBlend.clear();
 	}

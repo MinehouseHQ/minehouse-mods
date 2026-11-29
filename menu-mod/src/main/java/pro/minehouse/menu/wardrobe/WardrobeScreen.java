@@ -262,7 +262,7 @@ public final class WardrobeScreen extends Screen implements WardrobeNet.FittingV
 	}
 
 	void claimFitting() {
-		petPreview(selection.petPreviewId(state)); // a fresh authorised open, even if the screen was already up
+		syncPreview(); // a fresh authorised open, even if the screen was already up
 	}
 
 	@Override
@@ -284,7 +284,7 @@ public final class WardrobeScreen extends Screen implements WardrobeNet.FittingV
 
 	@Override
 	public void removed() {
-		if (hasPets() && !confirmingStoreLink && !expired) WardrobeNet.send("pet_close", null, null);
+		if ((hasPets() || state.item("luma") != null) && !confirmingStoreLink && !expired) WardrobeNet.send("pet_close", null, null);
 		if (hudWasHidden != null && !hudWasHidden && minecraft.gui.hud.isHidden()) {
 			minecraft.gui.hud.toggle();
 		}
@@ -1000,6 +1000,15 @@ public final class WardrobeScreen extends Screen implements WardrobeNet.FittingV
 		}
 	}
 
+	private void syncPreview() {
+		petPreview(selection.petPreviewId(state));
+		var luma = state.item("luma");
+		if (luma != null && luma.crownLuma()) {
+			boolean tryingLuma = selection.trying.containsValue(luma.id()) && !state.worn().containsValue(luma.id());
+			WardrobeNet.send("luma_preview", "id", tryingLuma ? luma.id() : "");
+		}
+	}
+
 	private void equipOrRemove(WardrobeNet.Item item) {
 		boolean remove = worn(item);
 		if (Slot.PET.lists(item)) {
@@ -1027,7 +1036,7 @@ public final class WardrobeScreen extends Screen implements WardrobeNet.FittingV
 			scroll = 0;
 			selection.tab(state, s);
 			refreshArmorButton();
-			petPreview(selection.petPreviewId(state));
+			syncPreview();
 		}
 	}
 
@@ -1074,7 +1083,7 @@ public final class WardrobeScreen extends Screen implements WardrobeNet.FittingV
 					// Grid tiles are drawn by the screen, so they must take focus from the widget explicitly.
 					if (getFocused() == armorButton) clearFocus();
 					selection.pick(state, item, requirement(item) == null);
-					petPreview(selection.petPreviewId(state));
+					syncPreview();
 					if (doubleClick && (item.owned() || worn(item))) {
 						activate(item);
 					}
@@ -1103,10 +1112,10 @@ public final class WardrobeScreen extends Screen implements WardrobeNet.FittingV
 				return true;
 			}
 			if (takeOffButton().over(mx, my) && !state.worn().isEmpty()) {
-				petPreview(null);
 				if (state.multiWear()) WardrobeNet.send("off_all", null, null);
 				else for (String slot : state.wornSlots()) WardrobeNet.send("remove", "slot", slot);
 				selection.pick(state, null, false);
+				syncPreview();
 				return true;
 			}
 			return true;

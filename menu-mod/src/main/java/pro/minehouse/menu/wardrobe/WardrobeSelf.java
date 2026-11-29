@@ -180,7 +180,7 @@ public final class WardrobeSelf {
 		if (!fittingRoom && (state.isInvisible || state.isSpectator)) return;
 		var assets = ((pro.minehouse.menu.mixin.EquipmentAssetsAccess) mc.getEntityRenderDispatcher()).minehouse$equipmentAssets();
 		ArmorStyle.apply(state, worn, mc.player::getItemBySlot, (key, layer) -> !assets.get(key).getLayers(layer).isEmpty());
-		// Extra layers (no server frames for them) only idle in the fitting room, like previews.
+		// Most extra layers play idle locally in the fitting room. Luma gets its own server frame.
 		boolean idleOnly = fittingRoom;
 		String hat = worn.get("hat");
 		CosmeticMotion.Pick pick = CosmeticMotion.worn(avatar.getId(), net.item(hat), fittingRoom);
@@ -199,7 +199,10 @@ public final class WardrobeSelf {
 		for (int i = 2; i <= 3; i++) {
 			String id = worn.get(WardrobeNet.wearKey("hat", i));
 			if (id == null) continue;
-			CosmeticMotion.Pick layerPick = CosmeticMotion.pick(net.item(id), idleOnly);
+			var item = net.item(id);
+			CosmeticMotion.Pick layerPick = CosmeticMotion.luma(avatar.getId(), item, fittingRoom);
+			if (!CosmeticMotion.draw(layerPick)) continue;
+			if (layerPick == null) layerPick = CosmeticMotion.pick(item, idleOnly);
 			ItemStack stack = WardrobeScreen.stack(id, layerPick == null ? -1 : layerPick.a());
 			addModel(state, KaratMount.onShoulder(id, layerPick == null ? -1 : layerPick.a()) ? EXTRA_SHOULDERS : EXTRA_HATS, stack, layerPick);
 		}

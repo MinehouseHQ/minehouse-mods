@@ -71,10 +71,23 @@ public final class CosmeticMotion {
 		return pick != HIDDEN;
 	}
 
+	static Pick luma(int entity, WardrobeNet.Item item, boolean fitting) {
+		var pose = WardrobeNet.luma;
+		if (item == null || !item.crownLuma() || pose == null || pose.entityId() != entity) return null;
+		int frame = fitting && pose.fitting() >= 0 ? pose.fitting() : pose.worn();
+		return frame < 0 ? (fitting ? null : HIDDEN) : Pick.of(frame);
+	}
+
 	static Pick worn(int entity, WardrobeNet.Item item, boolean fitting) {
 		if (item == null) return null;
+		Pick luma = luma(entity, item, fitting);
+		if (luma != null) return luma;
 		String id = item.id();
 		AnimationFrames snapshot = WardrobeNet.animation;
+		if (fitting && item.crownLuma() && snapshot != null
+				&& snapshot.entityId() == entity && id.equals(snapshot.hat().cosmetic()) && snapshot.hat().index() >= 0) {
+			return Pick.of(snapshot.hat().index());
+		}
 		if (fitting || snapshot == null) {
 			if (item.specialTimeline()) return Pick.of(item.frame());
 			return pick(item, fitting);

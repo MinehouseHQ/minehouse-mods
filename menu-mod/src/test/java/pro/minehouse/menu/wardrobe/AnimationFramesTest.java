@@ -10,6 +10,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import pro.minehouse.wardrobe.AnimationFrames;
 import pro.minehouse.wardrobe.AnimationFrames.Frame;
+import pro.minehouse.wardrobe.LumaFrame;
 
 class AnimationFramesTest {
 	private static final int WEARER = 42;
@@ -40,6 +41,39 @@ class AnimationFramesTest {
 			assertEquals(frame, owner.b());
 			assertEquals(KaratMount.onShoulder("karat", frame), KaratMount.onShoulder("karat", owner.b()));
 		}
+	}
+
+	@Test
+	void fittingUsesTheExactLumaHeadPoseInsteadOfTheIdleLoop() {
+		var luma = item("luma", "hat", 60, 20,
+				Map.of("idle", new WardrobeNet.Clip(0, 60, true), "orbit", new WardrobeNet.Clip(272, 165, false)));
+		receive(new AnimationFrames(WEARER, new Frame("luma", 301), Frame.NONE, Frame.NONE));
+		assertEquals(CosmeticMotion.Pick.of(301), CosmeticMotion.worn(WEARER, luma, true));
+		assertTrue(CosmeticMotion.worn(WEARER + 1, luma, true).a() < 60, "reject another entity's pose");
+	}
+
+	@Test
+	void layeredAndPrivateLumaFramesDoNotReplaceThePrimaryHat() {
+		var luma = item("luma", "hat", 60, 20, Map.of("orbit", new WardrobeNet.Clip(272, 165, false)));
+		receive(new AnimationFrames(WEARER, new Frame("karat", 651), Frame.NONE, Frame.NONE));
+		var wire = new FriendlyByteBuf(Unpooled.buffer());
+		try {
+			var payload = new LumaFrame(WEARER, 301, 143);
+			LumaFrame.CODEC.encode(wire, payload);
+			WardrobeNet.luma = LumaFrame.CODEC.decode(wire);
+			assertEquals(payload, WardrobeNet.luma);
+		} finally {
+			wire.release();
+		}
+		assertEquals(CosmeticMotion.Pick.of(651), pick(KARAT));
+		assertEquals(CosmeticMotion.Pick.of(301), CosmeticMotion.luma(WEARER, luma, false));
+		assertEquals(CosmeticMotion.Pick.of(143), CosmeticMotion.luma(WEARER, luma, true));
+		assertNull(CosmeticMotion.luma(WEARER + 1, luma, true));
+		WardrobeNet.luma = new LumaFrame(WEARER, -1, 143);
+		assertFalse(CosmeticMotion.draw(CosmeticMotion.luma(WEARER, luma, false)), "a hidden worn layer does not invent a frame");
+		assertEquals(CosmeticMotion.Pick.of(143), CosmeticMotion.luma(WEARER, luma, true));
+		WardrobeNet.reset();
+		assertNull(CosmeticMotion.luma(WEARER, luma, false));
 	}
 
 	@Test
