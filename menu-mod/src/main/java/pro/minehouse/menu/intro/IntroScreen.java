@@ -31,6 +31,10 @@ public final class IntroScreen extends Screen {
 
 	private final Runnable then;
 	private final Intro.Meta meta;
+	/** Where the meta's files are: config/minehouse-intro/, or a downloaded video's folder. */
+	private final java.nio.file.Path dir;
+	/** A video shown in game (a trailer), not the menu intro: not marked as played, a «Пропустить» box from the start. */
+	private final boolean video;
 	private boolean skippable;
 	private long playStart = -1;
 	private IntroDecoder decoder;
@@ -55,10 +59,17 @@ public final class IntroScreen extends Screen {
 
 	/** {@code then} runs when the intro ends: one of the game's initial screens, quick play or the title screen. */
 	public IntroScreen(Runnable then, Intro.Meta meta, boolean skippable) {
+		this(then, meta, Intro.dir(), skippable, false);
+	}
+
+	/** Plays any video in the intro format from {@code dir}; {@code video}: one shown in game, always skippable. */
+	public IntroScreen(Runnable then, Intro.Meta meta, java.nio.file.Path dir, boolean skippable, boolean video) {
 		super(Component.literal("MineHouse"));
 		this.then = then;
 		this.meta = meta;
-		this.skippable = skippable;
+		this.dir = dir;
+		this.skippable = skippable || video;
+		this.video = video;
 	}
 
 	@Override
@@ -69,13 +80,15 @@ public final class IntroScreen extends Screen {
 		try {
 			// leave a core for the render thread and one for the game
 			int threads = Math.max(1, Math.min(6, Runtime.getRuntime().availableProcessors() - 2));
-			this.decoder = new IntroDecoder(Intro.dir().resolve(this.meta.video()).toFile(), this.meta.frames(), this.meta.gop(), threads);
-			this.audio = this.meta.audio() == null ? null : IntroAudio.load(Intro.dir().resolve(this.meta.audio()));
+			this.decoder = new IntroDecoder(this.dir.resolve(this.meta.video()).toFile(), this.meta.frames(), this.meta.gop(), threads);
+			this.audio = this.meta.audio() == null ? null : IntroAudio.load(this.dir.resolve(this.meta.audio()));
 			this.texture = new VideoTexture(this.meta.width(), this.meta.height());
 			this.minecraft.getTextureManager().register(TEXTURE, this.texture);
 			this.rgba = new int[this.meta.width() * this.meta.height()];
 			this.length = this.meta.frames() / (double) this.meta.fps();
-			Intro.markPlayed(this.meta);
+			if (!this.video) {
+				Intro.markPlayed(this.meta);
+			}
 			MinehouseMenu.LOG.info("Intro {}: {}x{} {} frames, {} decoder threads, audio {}", this.meta.version(), this.meta.width(), this.meta.height(),
 				this.meta.frames(), this.decoder.threads(), this.audio == null ? "none" : "loaded");
 		} catch (Throwable t) {
@@ -169,7 +182,16 @@ public final class IntroScreen extends Screen {
 				msg -> MinehouseMenu.LOG.info("Intro screenshot: {}", msg.getString()));
 			MinehouseMenu.LOG.info("MINEHOUSE_INTRO_OK t={} frame={}", t, index);
 		}
-		if (this.skippable && t > 1.5 && t < this.length - 2.0) {
+		if (this.video) {
+			// A box, not a faint hint: the player came for the wardrobe and may want it at once.
+			String label = Tr.s("Пропустить  ›", "Skip  ›");
+			int bw = this.font.width(label) + 16;
+			int bx = this.width - bw - 10;
+			int by = this.height - 26;
+			boolean over = mouseX >= bx && mouseX < bx + bw && mouseY >= by && mouseY < by + 16;
+			graphics.fill(bx, by, bx + bw, by + 16, over ? 0xC0303036 : 0x90101014);
+			graphics.text(this.font, label, bx + 8, by + 4, over ? 0xFFFFFFFF : 0xFFD4D4D8, false);
+		} else if (this.skippable && t > 1.5 && t < this.length - 2.0) {
 			String hint = Tr.s("Любая клавиша — пропустить", "Any key to skip");
 			int a = (int) (Math.min(1.0, (t - 1.5) / 0.5) * 110);
 			graphics.text(this.font, hint, this.width - this.font.width(hint) - 6, this.height - 14, ARGB.color(a, 0xFFFFFF), true);

@@ -18,5 +18,6 @@ public final class MinehouseMenu implements ClientModInitializer {
 		pro.minehouse.menu.feed.FeedShots.init();
 		pro.minehouse.menu.support.ReportKey.init();
 		pro.minehouse.menu.voice.VoiceCaptions.init();
+		pro.minehouse.menu.video.VideoNet.init();
 	}
 }

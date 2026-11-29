@@ -353,6 +353,7 @@ public final class UiScreen extends Screen implements Fitting {
 	public void added() {
 		super.added();
 		confirmingLink = false;
+		if (UiNet.away == this) UiNet.away = null;
 		if (fittingScene()) {
 			hudWasHidden = minecraft.gui.hud.isHidden();
 			if (!hudWasHidden) minecraft.gui.hud.toggle();
@@ -379,6 +380,25 @@ public final class UiScreen extends Screen implements Fitting {
 	void closeByServer() {
 		closedByServer = true;
 		onClose();
+	}
+
+	/**
+	 * Another screen (a video from the server) covers this window for a while and then puts it
+	 * back: the server is not told it closed, and its updates still reach it meanwhile.
+	 */
+	public void stepAway() {
+		confirmingLink = true;
+		UiNet.away = this;
+	}
+
+	/** The server closed the window while it was away: coming back would show a dead window. */
+	public boolean closedWhileAway() {
+		return closedByServer;
+	}
+
+	void closedAway() {
+		closedByServer = true;
+		if (UiNet.away == this) UiNet.away = null;
 	}
 
 	@Override

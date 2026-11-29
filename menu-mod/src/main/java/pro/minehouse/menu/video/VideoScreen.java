@@ -1,0 +1,94 @@
+package pro.minehouse.menu.video;
+
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+
+import pro.minehouse.menu.Tr;
+import pro.minehouse.menu.intro.IntroScreen;
+
+/**
+ * Black, with the download's progress, until the video is on disk; then the intro player shows it.
+ * Any key, click or Esc skips (here and in the player) and goes back.
+ */
+final class VideoScreen extends Screen {
+	private final VideoCache.Job job;
+	private final Runnable back;
+	private boolean done;
+
+	VideoScreen(VideoCache.Job job, Runnable back) {
+		super(Component.literal("MineHouse"));
+		this.job = job;
+		this.back = back;
+	}
+
+	@Override
+	public void tick() {
+		if (this.done) {
+			return;
+		}
+		switch (this.job.state) {
+			case READY -> {
+				this.done = true;
+				this.minecraft.gui.setScreen(new IntroScreen(this.back, this.job.meta, this.job.dir, true, true));
+			}
+			case FAILED -> this.leave();
+			default -> {
+			}
+		}
+	}
+
+	@Override
+	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		graphics.fill(0, 0, this.width, this.height, 0xFF000000);
+		float p = this.job.progress();
+		String text = p < 0 ? Tr.s("Загружаем трейлер…", "Loading the trailer…")
+				: Tr.s("Загружаем трейлер… ", "Loading the trailer… ") + Math.round(p * 100) + "%";
+		int cx = this.width / 2;
+		int cy = this.height / 2;
+		graphics.centeredText(this.font, text, cx, cy - 10, 0xFFD4D4D8);
+		int w = Math.min(200, this.width - 40);
+		graphics.fill(cx - w / 2, cy + 4, cx + w / 2, cy + 6, 0xFF27272A);
+		if (p > 0) {
+			graphics.fill(cx - w / 2, cy + 4, cx - w / 2 + Math.round(w * p), cy + 6, 0xFFA78BFA);
+		}
+		String hint = Tr.s("Любая клавиша — пропустить", "Any key to skip");
+		graphics.text(this.font, hint, this.width - this.font.width(hint) - 6, this.height - 14, 0x80FFFFFF, true);
+	}
+
+	@Override
+	public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+	}
+
+	@Override
+	public boolean keyPressed(KeyEvent event) {
+		this.leave();
+		return true;
+	}
+
+	@Override
+	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		this.leave();
+		return true;
+	}
+
+	@Override
+	public void onClose() {
+		this.leave();
+	}
+
+	@Override
+	public boolean isPauseScreen() {
+		return false;
+	}
+
+	private void leave() {
+		if (this.done) {
+			return;
+		}
+		this.done = true;
+		this.back.run(); // the download goes on: next time it plays at once
+	}
+}

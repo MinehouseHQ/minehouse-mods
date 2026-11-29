@@ -120,6 +120,9 @@ public final class UiNet {
 		}
 	}
 
+	/** A window covered by another screen for a while ({@link UiScreen#stepAway}), or null. */
+	static UiScreen away;
+
 	private UiNet() {
 	}
 
@@ -149,7 +152,9 @@ public final class UiNet {
 		ClientPlayNetworking.registerGlobalReceiver(WindowPayload.TYPE, (payload, context) -> receive(context.client(), payload.json()));
 		ClientPlayNetworking.registerGlobalReceiver(ClosePayload.TYPE, (payload, context) -> {
 			if (context.client().gui.screen() instanceof UiScreen screen && screen.id().equals(payload.id())) screen.closeByServer();
+			else if (away != null && away.id().equals(payload.id())) away.closedAway();
 		});
+		net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> away = null);
 		if ("ui".equals(System.getProperty("minehouse.selftest"))) UiSelfTest.register();
 		if ("shop".equals(System.getProperty("minehouse.selftest"))) ShopSelfTest.register();
 	}
@@ -171,6 +176,8 @@ public final class UiNet {
 		boolean open = json.has("open") && json.get("open").getAsBoolean();
 		if (client.gui.screen() instanceof UiScreen screen && screen.id().equals(id)) {
 			screen.update(json);
+		} else if (away != null && away.id().equals(id) && !away.closedWhileAway()) {
+			away.update(json); // shown again when the video ends
 		} else if (open) {
 			client.gui.setScreen(new UiScreen(json));
 		}
