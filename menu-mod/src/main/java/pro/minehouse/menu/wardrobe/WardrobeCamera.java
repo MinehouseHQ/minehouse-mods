@@ -63,10 +63,12 @@ public final class WardrobeCamera {
 		double rad = Math.toRadians(yaw);
 		Vec3 front = new Vec3(-Math.sin(rad), 0, Math.cos(rad));
 		Vec3 feet = entity.getPosition(partialTicks);
-		View self = view(level, entity, feet.add(0, HEIGHT, 0), feet.add(0, LOOK_AT, 0), front, DISTANCE);
+		double lift = fitting.frameLift();
+		View self = view(level, entity, feet.add(0, HEIGHT + lift, 0), feet.add(0, LOOK_AT + lift, 0), front, DISTANCE);
 
 		View pet = fitting.petFocus() ? petView(level, entity, front, partialTicks) : null;
-		if (pet != null) lastPet = pet;
+		// Under the hanger rail the pet sits lower in the shot too.
+		if (pet != null) lastPet = lift > 0 ? new View(pet.position().add(0, lift * 0.6, 0), pet.target().add(0, lift * 0.6, 0)) : pet;
 		double goal = pet != null ? 1 : 0;
 		double step = dt / FLIGHT;
 		flight = goal > flight ? Math.min(goal, flight + step) : Math.max(goal, flight - step);

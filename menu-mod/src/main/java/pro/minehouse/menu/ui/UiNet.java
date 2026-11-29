@@ -109,6 +109,17 @@ public final class UiNet {
 		}
 	}
 
+	/** Registered only to tell the server this client draws the hanger rail (panel at "rail", root "frame", client 1.76.0+). */
+	public record RailFeature() implements CustomPacketPayload {
+		static final Type<RailFeature> TYPE = new Type<>(Identifier.fromNamespaceAndPath(NS, "rail"));
+		static final StreamCodec<FriendlyByteBuf, RailFeature> CODEC = StreamCodec.unit(new RailFeature());
+
+		@Override
+		public Type<RailFeature> type() {
+			return TYPE;
+		}
+	}
+
 	private UiNet() {
 	}
 
@@ -130,6 +141,9 @@ public final class UiNet {
 		});
 		PayloadTypeRegistry.clientboundPlay().register(TimelineFeature.TYPE, TimelineFeature.CODEC);
 		ClientPlayNetworking.registerGlobalReceiver(TimelineFeature.TYPE, (payload, context) -> {
+		});
+		PayloadTypeRegistry.clientboundPlay().register(RailFeature.TYPE, RailFeature.CODEC);
+		ClientPlayNetworking.registerGlobalReceiver(RailFeature.TYPE, (payload, context) -> {
 		});
 		net.fabricmc.fabric.api.client.rendering.v1.PictureInPictureRendererRegistry.register(context -> new pro.minehouse.menu.explainer.ExplainerRenderer());
 		ClientPlayNetworking.registerGlobalReceiver(WindowPayload.TYPE, (payload, context) -> receive(context.client(), payload.json()));

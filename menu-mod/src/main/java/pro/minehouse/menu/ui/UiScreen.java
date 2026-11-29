@@ -64,6 +64,11 @@ public final class UiScreen extends Screen implements Fitting {
 	private int rev;
 	private String scene;
 	private String focus;
+	/** Root "frame": "low" lowers the player in a fitting shot (the hanger rail is over them). */
+	private String frame;
+	/** Where the hanger rail is scrolled to, in cards (eases toward the picked one). */
+	private float railPos = Float.NaN;
+	private long railNanos;
 	private final List<Panel> panels = new ArrayList<>();
 	private final List<Marker> markers = new ArrayList<>();
 	private int linkFrom = -1;
@@ -163,6 +168,7 @@ public final class UiScreen extends Screen implements Fitting {
 		rev = UiTree.num(json, "rev", 0);
 		scene = UiTree.str(json, "scene", "dim");
 		focus = UiTree.str(json, "focus", "");
+		frame = UiTree.str(json, "frame", "");
 		panels.clear();
 		markers.clear();
 		hints.clear();
@@ -309,6 +315,11 @@ public final class UiScreen extends Screen implements Fitting {
 	}
 
 	@Override
+	public double frameLift() {
+		return "low".equals(frame) ? 0.5 : 0;
+	}
+
+	@Override
 	public Map<String, String> trying() {
 		return wear;
 	}
@@ -442,6 +453,10 @@ public final class UiScreen extends Screen implements Fitting {
 		// On a narrow screen (big GUI scale) the panels start at the edge, not off it.
 		int cx = Math.max(EDGE, center[0] - centerW / 2);
 		for (Panel p : panels) {
+			if (p.at().equals("rail")) {
+				placeRail(tree, p);
+				continue;
+			}
 			int w = Math.min(p.width(), width - EDGE * 2);
 			int h = tree.layout(p.node(), 0, 0, w);
 			if (h > height - bottom - EDGE) fits = false;
@@ -452,11 +467,13 @@ public final class UiScreen extends Screen implements Fitting {
 					x = left == null ? center[0] - 70 - w : left[0] - w;
 					x = Mth.clamp(x, EDGE, Math.max(EDGE, center[0] - 46 - w));
 					y = Mth.clamp((left == null ? center[1] : left[1]) - h / 2, EDGE, Math.max(EDGE, height - bottom - h));
+					y = belowRail(x, w, y, h, bottom);
 				}
 				case "player_right" -> {
 					x = right == null ? center[0] + 70 : right[0];
 					x = Mth.clamp(x, Math.min(width - EDGE - w, center[0] + 46), width - EDGE - w);
 					y = Mth.clamp((right == null ? center[1] : right[1]) - h / 2 + 12, EDGE, Math.max(EDGE, height - bottom - h));
+					y = belowRail(x, w, y, h, bottom);
 				}
 				case "left" -> {
 					x = EDGE;
@@ -474,7 +491,22 @@ public final class UiScreen extends Screen implements Fitting {
 				}
 				case "bottom" -> {
 					x = center[0] - w / 2;
+					// Beside a bottom_left column, not over it (the wardrobe's sections and its bar).
+					int beside = bottomLeftWidth();
+					if (beside > 0) x = Math.min(Math.max(x, EDGE + beside + EDGE), width - EDGE - w);
 					y = height - bottom - h;
+				}
+				case "bottom_left" -> {
+					x = EDGE;
+					y = height - bottom - h;
+				}
+				case "top_left" -> {
+					x = EDGE;
+					y = EDGE;
+				}
+				case "top_right" -> {
+					x = width - EDGE - w;
+					y = EDGE;
 				}
 				default -> {
 					x = cx;
@@ -488,6 +520,128 @@ public final class UiScreen extends Screen implements Fitting {
 		grids.clear();
 		for (Panel p : panels) scrollGrids(p.node());
 		return fits;
+	}
+
+	// ------------------------------------------------------------------ the hanger rail
+
+	private static final int RAIL_TOP = 30;
+	private static final int RAIL_SAG = 16;
+	private static final int RAIL_HANG = 10;
+
+	/** The rail's height (GUI y) at x: an arc, highest in the middle. */
+	private int railY(double x) {
+		double t = (x - width / 2.0) / (width / 2.0);
+		return (int) Math.round(RAIL_TOP + RAIL_SAG * t * t);
+	}
+
+	private static int railSelected(Node row) {
+		for (int i = 0; i < row.children.size(); i++) {
+			if (row.children.get(i).flag("selected")) return i;
+		}
+		return 0;
+	}
+
+	/**
+	 * The cards of a panel at "rail" (its node's children) hang on the arc, the picked one in the
+	 * middle; the others off to the sides, gently swaying. The panel's node covers the strip so
+	 * clicks there reach the cards and don't turn the player.
+	 */
+	private void placeRail(UiTree tree, Panel p) {
+		Node row = p.node();
+		int n = row.children.size();
+		int cw = Math.min(p.width(), Math.max(40, width / 6));
+		int step = cw + 6;
+		int sel = railSelected(row);
+		long now = System.nanoTime();
+		if (Float.isNaN(railPos) || Math.abs(railPos - sel) > n) railPos = sel;
+		float dt = Math.min(0.1f, Math.max(0, (now - railNanos) / 1e9f));
+		railNanos = now;
+		railPos += (sel - railPos) * Math.min(1, dt * 12);
+		double time = now / 1e9;
+		int bottom = RAIL_TOP + RAIL_SAG;
+		for (int i = 0; i < n; i++) {
+			Node c = row.children.get(i);
+			int h = tree.layout(c, 0, 0, cw);
+			double center = width / 2.0 + (i - railPos) * step;
+			if (center + cw / 2.0 < 0 || center - cw / 2.0 > width) {
+				UiTree.shift(c, -10000, -10000);
+				continue;
+			}
+			int sway = (int) Math.round(Math.sin(time * 1.7 + i * 0.9) * (i == sel ? 0.6 : 1.2));
+			int top = railY(center) + RAIL_HANG + sway;
+			UiTree.shift(c, (int) Math.round(center - cw / 2.0), top);
+			bottom = Math.max(bottom, top + h);
+		}
+		row.x = 0;
+		row.y = 0;
+		row.w = width;
+		row.h = bottom + 2;
+	}
+
+	/** A panel beside the player goes under the cards hanging above it (if it still fits above the hints). */
+	private int belowRail(int x, int w, int y, int h, int bottom) {
+		Panel rail = railPanel();
+		if (rail == null) return y;
+		int under = 0;
+		for (Node c : rail.node().children) {
+			if (c.x < -1000 || c.x + c.w <= x || c.x >= x + w) continue;
+			under = Math.max(under, c.y + c.h + 4);
+		}
+		return Math.max(y, Math.min(under, height - bottom - h));
+	}
+
+	private int bottomLeftWidth() {
+		for (Panel p : panels) {
+			if (p.at().equals("bottom_left")) return Math.min(p.width(), width - EDGE * 2);
+		}
+		return 0;
+	}
+
+	private Panel railPanel() {
+		for (Panel p : panels) {
+			if (p.at().equals("rail")) return p;
+		}
+		return null;
+	}
+
+	/** The arc, and a hook and a string from it to every card hanging there. */
+	private void drawRail(GuiGraphicsExtractor g, Panel p, int mx, int my, float time) {
+		int rail = 0xFFD4D4D8;
+		for (int x = 0; x < width; x++) {
+			int y = railY(x + 0.5);
+			g.fill(x, y, x + 1, y + 2, rail);
+		}
+		g.fill(2, railY(2) - 2, 6, railY(2) + 4, rail);
+		g.fill(width - 6, railY(width - 2) - 2, width - 2, railY(width - 2) + 4, rail);
+		for (Node c : p.node().children) {
+			if (c.x < -1000) continue;
+			int cx = c.x + c.w / 2;
+			int y = railY(cx);
+			int hook = c.flag("selected") ? Theme.ACCENT : rail;
+			g.fill(cx - 3, y - 4, cx + 3, y - 3, hook);
+			g.fill(cx + 2, y - 3, cx + 3, y, hook);
+			g.fill(cx - 3, y - 3, cx - 2, y - 1, hook);
+			g.fill(cx, y, cx + 1, c.y, hook);
+		}
+		for (Node c : p.node().children) {
+			if (c.x < -1000) continue;
+			draw(g, c, mx, my, time, false, null);
+		}
+	}
+
+	/** A, D, the arrows and the wheel step along the rail: the neighbour card's click. */
+	private boolean stepRail(int d) {
+		Panel p = railPanel();
+		if (p == null || p.node().children.isEmpty()) return false;
+		List<Node> cards = p.node().children;
+		int i = Mth.clamp(railSelected(p.node()) + d, 0, cards.size() - 1);
+		JsonObject click = cards.get(i).click();
+		if (click != null && !cards.get(i).flag("selected")) {
+			minecraft.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
+					net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK.value(), 1.8F, 0.15F));
+			send(click);
+		}
+		return true;
 	}
 
 	private void scrollGrids(Node n) {
@@ -560,6 +714,10 @@ public final class UiScreen extends Screen implements Fitting {
 		float time = (minecraft.level != null ? minecraft.level.getGameTime() : System.currentTimeMillis() / 50f) + a;
 		for (Panel p : panels) {
 			Node n = p.node();
+			if (p.at().equals("rail")) {
+				drawRail(g, p, mouseX, mouseY, time);
+				continue;
+			}
 			card(g, n.x, n.y, n.x + n.w, n.y + n.h, color(n, "bg", Theme.CARD), color(n, "border", Theme.BORDER));
 			draw(g, n, mouseX, mouseY, time, false, null);
 		}
@@ -1543,6 +1701,11 @@ public final class UiScreen extends Screen implements Fitting {
 			// Typing doesn't reach the game's keys (inventory, chat, ...).
 			return true;
 		}
+		if (f == null && wheel == null && railPanel() != null) {
+			int key = event.key();
+			if (key == com.mojang.blaze3d.platform.InputConstants.KEY_A || event.isLeft()) return stepRail(-1);
+			if (key == com.mojang.blaze3d.platform.InputConstants.KEY_D || event.isRight()) return stepRail(1);
+		}
 		if (f == null && wheel == null && event.isCycleFocus() && !fields.isEmpty()) {
 			cycleFocus(event.hasShiftDown());
 			return true;
@@ -1808,6 +1971,7 @@ public final class UiScreen extends Screen implements Fitting {
 				return true;
 			}
 		}
+		if (scrollY != 0 && railPanel() != null) return stepRail(scrollY > 0 ? -1 : 1);
 		return super.mouseScrolled(x, y, scrollX, scrollY);
 	}
 }

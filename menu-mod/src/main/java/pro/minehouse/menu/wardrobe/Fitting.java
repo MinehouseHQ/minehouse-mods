@@ -23,6 +23,14 @@ public interface Fitting {
 		return 0;
 	}
 
+	/**
+	 * How far up (blocks) the camera looks and stands, so the player sits lower in the shot: the
+	 * hanger rail of the wardrobe hangs over their head (window "frame": "low").
+	 */
+	default double frameLift() {
+		return 0;
+	}
+
 	/** Slot → cosmetic id drawn on the player. */
 	Map<String, String> trying();
 
