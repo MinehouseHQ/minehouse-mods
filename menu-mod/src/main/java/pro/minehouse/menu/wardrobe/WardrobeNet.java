@@ -1,6 +1,7 @@
 package pro.minehouse.menu.wardrobe;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +37,14 @@ public final class WardrobeNet {
 	/** Only views owned by the fitting session may be closed by its end packet. */
 	interface FittingView {
 		void expire();
+	}
+
+	/** Clip tables for the cosmetics this client plays itself on every player (Cosmetics 0.49.0+, see CosmeticMotion). */
+	public record AnimationsPayload(String json) implements CustomPacketPayload {
+		static final Type<AnimationsPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(NS, "animations"));
+		static final StreamCodec<FriendlyByteBuf, AnimationsPayload> CODEC = ByteBufCodecs.stringUtf8(1 << 20).map(AnimationsPayload::new, AnimationsPayload::json).cast();
+
+		@Override public Type<AnimationsPayload> type() { return TYPE; }
 	}
 
 	public record StatePayload(String json) implements CustomPacketPayload {
@@ -191,6 +200,8 @@ public final class WardrobeNet {
 	static State state;
 	static AnimationFrames animation;
 	static LumaFrame luma;
+	/** Cosmetic id → its animation (slot, frames, fps, clips), for every cosmetic the client plays itself. */
+	static Map<String, Item> animations = Map.of();
 
 	private WardrobeNet() {
 	}
@@ -204,6 +215,14 @@ public final class WardrobeNet {
 		PayloadTypeRegistry.clientboundPlay().register(MultiWear.TYPE, MultiWear.CODEC.cast());
 		PayloadTypeRegistry.clientboundPlay().register(PetFocus.TYPE, PetFocus.CODEC.cast());
 		PayloadTypeRegistry.clientboundPlay().register(StatePayload.TYPE, StatePayload.CODEC.cast());
+		PayloadTypeRegistry.clientboundPlay().register(AnimationsPayload.TYPE, AnimationsPayload.CODEC.cast());
+		ClientPlayNetworking.registerGlobalReceiver(AnimationsPayload.TYPE, (payload, context) -> {
+			try {
+				animations = parseAnimations(JsonParser.parseString(payload.json()).getAsJsonObject());
+			} catch (RuntimeException e) {
+				MinehouseMenu.LOG.warn("Bad cosmetic animations from the server", e);
+			}
+		});
 		PayloadTypeRegistry.serverboundPlay().register(ActionPayload.TYPE, ActionPayload.CODEC.cast());
 		ClientPlayNetworking.registerGlobalReceiver(StatePayload.TYPE, (payload, context) -> receive(context.client(), payload.json()));
 		ClientPlayNetworking.registerGlobalReceiver(FittingEnd.TYPE, (payload, context) -> payload.apply(context.client().gui.screen()));
@@ -218,6 +237,7 @@ public final class WardrobeNet {
 		state = null;
 		animation = null;
 		luma = null;
+		animations = Map.of();
 		CosmeticMotion.reset();
 		FrameBlend.clear();
 	}
@@ -276,6 +296,23 @@ public final class WardrobeNet {
 					!c.has("loop") || c.get("loop").getAsBoolean()));
 		}
 		return Map.copyOf(out);
+	}
+
+	static Map<String, Item> parseAnimations(JsonObject root) {
+		Map<String, Item> out = new HashMap<>();
+		for (Map.Entry<String, JsonElement> e : root.entrySet()) {
+			JsonObject o = e.getValue().getAsJsonObject();
+			out.put(e.getKey(), new Item(e.getKey(), o.get("slot").getAsString(), e.getKey(), 0, false, null, null,
+					Math.max(1, o.get("frames").getAsInt()), Math.clamp(o.get("fps").getAsInt(), 1, 20), null, clips(o),
+					false, false));
+		}
+		return Map.copyOf(out);
+	}
+
+	/** A cosmetic's animation: the clip table, else what the wardrobe state says, else null. */
+	static Item animation(String id) {
+		Item item = animations.get(id);
+		return item != null || state == null ? item : state.item(id);
 	}
 
 	private static void receive(Minecraft client, String json) {

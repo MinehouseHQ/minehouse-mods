@@ -3,14 +3,20 @@ package pro.minehouse.menu.wardrobe;
 import java.util.List;
 import java.util.Map;
 
+import java.util.HashMap;
+
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.player.Player;
 
 import pro.minehouse.wardrobe.AnimationFrames;
 
 /**
- * Local animation for the fitting preview and for older servers without authoritative frames.
+ * The client plays cosmetic animations itself, on every player it sees: what each one is doing
+ * (walking, sneaking, jumping, swinging...) is worked out from the entity every client tick, with
+ * the same rules as the server's Motion, and the clip is picked from the tables the server loads
+ * at join ({@link WardrobeNet#animations}). Timelines only the server knows (Luma, End Breach,
+ * Iskrik, pets...) still come from it, blended one frame behind ({@link FrameBlend#behind}).
  *
  * <p>{@link #pick} gives a position between two frames, which {@link FrameBlend} draws blended, so
  * the animation runs at the render frame rate instead of in steps.
@@ -37,19 +43,96 @@ public final class CosmeticMotion {
 		}
 	}
 
-	private static String event = "idle";
-	private static long since = System.currentTimeMillis();
-	private static final long[] shots = {Long.MIN_VALUE / 2, Long.MIN_VALUE / 2};
-	private static LocalPlayer seen;
-	private static double x;
-	private static double y;
-	private static double z;
-	private static double speed;
-	private static double dy;
-	private static int air;
-	private static boolean swinging;
-	private static float swing;
-	private static int hurt;
+	/** One player's state, ticked every client tick (the same rules as the server's Motion.Tracker). */
+	static final class Tracker {
+		String event = "idle";
+		long since = System.currentTimeMillis();
+		final long[] shots = {Long.MIN_VALUE / 2, Long.MIN_VALUE / 2};
+		private double x;
+		private double y;
+		private double z;
+		private double speed;
+		private double dy;
+		private int air;
+		private boolean swinging;
+		private float swing;
+		private int hurt;
+		long seen;
+
+		Tracker(Player p) {
+			this(p.getX(), p.getY(), p.getZ());
+		}
+
+		Tracker(double x, double y, double z) {
+			this.x = x;
+			this.y = y;
+			this.z = z;
+		}
+
+		void tick(Player p, long now) {
+			seen = now;
+			double sx = p.getX() - x;
+			double sy = p.getY() - y;
+			double sz = p.getZ() - z;
+			x = p.getX();
+			y = p.getY();
+			z = p.getZ();
+			double step = Math.sqrt(sx * sx + sz * sz);
+			if (step > 8 || Math.abs(sy) > 8) {
+				step = 0;
+				sy = 0;
+			}
+			speed = speed * 0.5 + step * 0.5;
+			dy = dy * 0.5 + sy * 0.5;
+			air = p.onGround() || p.onClimbable() || p.isInWater() ? 0 : air + 1;
+			String next = state(p);
+			if (!next.equals(event)) {
+				event = next;
+				since = now;
+			}
+			boolean nowSwinging = p.isSwinging();
+			float anim = p.getSwingAnimation(1);
+			if (nowSwinging && (!swinging || anim < swing)) {
+				shots[ONE_SHOTS.indexOf("attack")] = now;
+			}
+			swinging = nowSwinging;
+			swing = anim;
+			if (p.hurtTime > hurt) {
+				shots[ONE_SHOTS.indexOf("hurt")] = now;
+			}
+			hurt = p.hurtTime;
+		}
+
+		private String state(Player p) {
+			if (p.isPassenger()) {
+				return "ride";
+			}
+			if (p.isFallFlying()) {
+				return "glide";
+			}
+			if (p.isSwimming() || p.getPose() == Pose.SWIMMING || (p.isInWater() && !p.onGround())) {
+				return "swim";
+			}
+			if (air >= 2) {
+				return dy > 0.01 ? "jump" : dy < -0.08 ? "fall" : event.equals("fall") ? "fall" : "jump";
+			}
+			boolean moving = speed > MOVING;
+			if (p.isCrouching()) {
+				return moving ? "sneak_walk" : "sneak";
+			}
+			if (moving) {
+				return p.isSprinting() ? "sprint" : "walk";
+			}
+			return "idle";
+		}
+	}
+
+	/** Entity id → what that player is doing. The local player's tracker is {@link #self}. */
+	private static final Map<Integer, Tracker> trackers = new HashMap<>();
+	private static Tracker self;
+	private static int selfId = Integer.MIN_VALUE;
+	/** A placeholder for tests and the menu: nothing happens, idle plays. */
+	private static final Tracker IDLE = new Tracker(0, 0, 0);
 
 	private CosmeticMotion() {
 	}
@@ -57,14 +140,9 @@ public final class CosmeticMotion {
 	private static final Pick HIDDEN = Pick.of(-1);
 
 	static void reset() {
-		seen = null;
-		event = "idle";
-		since = 0;
-		java.util.Arrays.fill(shots, Long.MIN_VALUE / 2);
-		speed = dy = 0;
-		air = hurt = 0;
-		swinging = false;
-		swing = 0;
+		trackers.clear();
+		self = null;
+		selfId = Integer.MIN_VALUE;
 	}
 
 	static boolean draw(Pick pick) {
@@ -78,6 +156,12 @@ public final class CosmeticMotion {
 		if (frame < 0) return fitting ? null : HIDDEN;
 		// Server-picked frames, blended one frame behind like the other worn slots.
 		return FrameBlend.behind("luma/" + entity + (fitting ? "/fitting" : ""), frame, item.fps());
+	}
+
+	/** Whether the client picks this cosmetic's frames itself (the server sent its clips at join). */
+	static boolean clientPlays(WardrobeNet.Item item) {
+		return item != null && WardrobeNet.animations.containsKey(item.id()) && !item.specialTimeline() && !item.crownLuma()
+				&& !"pet".equals(item.slot()) && (item.frames() > 1 || item.reacts());
 	}
 
 	static Pick worn(int entity, WardrobeNet.Item item, boolean fitting) {
@@ -102,86 +186,46 @@ public final class CosmeticMotion {
 			case "belt" -> snapshot.belt();
 			default -> AnimationFrames.Frame.NONE;
 		};
-		// Blend between the server's confirmed frames, one frame behind, never ahead of them.
-		return frame.index() < 0 || !frame.cosmetic().equals(id) ? HIDDEN
-				: FrameBlend.behind("self/" + entity + "/" + item.slot() + "/" + id, frame.index(), item.fps());
+		// The server still says whether it is shown (a glider, a private try-on...).
+		if (frame.index() < 0 || !frame.cosmetic().equals(id)) return HIDDEN;
+		if (clientPlays(item)) return pick(item, false);
+		// A timeline only the server knows: its frames, blended one frame behind, never ahead of them.
+		return FrameBlend.behind("self/" + entity + "/" + item.slot() + "/" + id, frame.index(), item.fps());
 	}
 
-	/** Every client tick. */
+	/** Every client tick: what each player in sight is doing. */
 	static void tick(Minecraft mc) {
-		// Advance local inputs for slots the snapshot does not cover (e.g. shoulder).
-		// worn() still uses authoritative samples for hat/backpack/belt when available.
-		LocalPlayer p = mc.player;
-		if (p == null) {
-			seen = null;
+		if (mc.player == null || mc.level == null) {
+			reset();
 			return;
 		}
 		long now = System.currentTimeMillis();
-		if (p != seen) {
-			reset();
-			seen = p;
-			x = p.getX();
-			y = p.getY();
-			z = p.getZ();
+		if (self == null || selfId != mc.player.getId()) {
+			self = new Tracker(mc.player);
+			selfId = mc.player.getId();
 		}
-		double sx = p.getX() - x;
-		double sy = p.getY() - y;
-		double sz = p.getZ() - z;
-		x = p.getX();
-		y = p.getY();
-		z = p.getZ();
-		double step = Math.sqrt(sx * sx + sz * sz);
-		if (step > 8 || Math.abs(sy) > 8) {
-			step = 0;
-			sy = 0;
+		self.tick(mc.player, now);
+		for (Player p : mc.level.players()) {
+			if (p == mc.player) continue;
+			trackers.computeIfAbsent(p.getId(), id -> new Tracker(p)).tick(p, now);
 		}
-		speed = speed * 0.5 + step * 0.5;
-		dy = dy * 0.5 + sy * 0.5;
-		air = p.onGround() || p.onClimbable() || p.isInWater() ? 0 : air + 1;
-		String next = state(p);
-		if (!next.equals(event)) {
-			event = next;
-			since = now;
-		}
-
-		boolean nowSwinging = p.isSwinging();
-		float anim = p.getSwingAnimation(1);
-		if (nowSwinging && (!swinging || anim < swing)) {
-			shots[ONE_SHOTS.indexOf("attack")] = now;
-		}
-		swinging = nowSwinging;
-		swing = anim;
-		if (p.hurtTime > hurt) {
-			shots[ONE_SHOTS.indexOf("hurt")] = now;
-		}
-		hurt = p.hurtTime;
-	}
-
-	private static String state(LocalPlayer p) {
-		if (p.isPassenger()) {
-			return "ride";
-		}
-		if (p.isFallFlying()) {
-			return "glide";
-		}
-		if (p.isSwimming() || p.getPose() == Pose.SWIMMING || (p.isInWater() && !p.onGround())) {
-			return "swim";
-		}
-		if (air >= 2) {
-			return dy > 0.01 ? "jump" : dy < -0.08 ? "fall" : event.equals("fall") ? "fall" : "jump";
-		}
-		boolean moving = speed > MOVING;
-		if (p.isCrouching()) {
-			return moving ? "sneak_walk" : "sneak";
-		}
-		if (moving) {
-			return p.isSprinting() ? "sprint" : "walk";
-		}
-		return "idle";
+		// Players out of sight for a while are forgotten.
+		trackers.values().removeIf(t -> now - t.seen > 5000);
 	}
 
 	/** Where in its animation a cosmetic is on you now; {@code idleOnly}: in the wardrobe, which shows the idle loop. */
 	static Pick pick(WardrobeNet.Item item, boolean idleOnly) {
+		return pick(self == null ? IDLE : self, item, idleOnly);
+	}
+
+	/** Where a cosmetic worn by another player is, played by this client from what it sees them doing. */
+	static Pick play(int entity, WardrobeNet.Item item) {
+		Tracker t = trackers.get(entity);
+		if (t == null && entity == selfId) t = self;
+		return pick(t == null ? IDLE : t, item, false);
+	}
+
+	private static Pick pick(Tracker t, WardrobeNet.Item item, boolean idleOnly) {
 		if (item == null || item.frames() <= 1 && !item.reacts()) {
 			return null;
 		}
@@ -189,14 +233,14 @@ public final class CosmeticMotion {
 		if (!idleOnly && item.reacts()) {
 			for (int i = 0; i < ONE_SHOTS.size(); i++) {
 				WardrobeNet.Clip shot = item.clips().get(ONE_SHOTS.get(i));
-				if (shot != null && now - shots[i] < 1000L * shot.frames() / item.fps()) {
-					return at(shot, now - shots[i], item.fps());
+				if (shot != null && now - t.shots[i] < 1000L * shot.frames() / item.fps()) {
+					return at(shot, now - t.shots[i], item.fps());
 				}
 			}
-			for (String e : FALLBACK.getOrDefault(event, List.of(event))) {
+			for (String e : FALLBACK.getOrDefault(t.event, List.of(t.event))) {
 				WardrobeNet.Clip clip = item.clips().get(e);
 				if (clip != null && !e.equals("idle")) {
-					return at(clip, now - since, item.fps());
+					return at(clip, now - t.since, item.fps());
 				}
 			}
 		}

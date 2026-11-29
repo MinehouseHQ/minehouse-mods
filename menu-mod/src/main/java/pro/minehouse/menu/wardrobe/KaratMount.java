@@ -7,6 +7,11 @@ package pro.minehouse.menu.wardrobe;
 public final class KaratMount {
 	private KaratMount() {}
 
+	/** The Karat: its perch (head or shoulder) follows the frame. */
+	public static boolean is(String id) {
+		return "karat".equals(id);
+	}
+
 	public static boolean onShoulder(String id, int frame) {
 		return "karat".equals(id) && frame >= 0 && frame < 1378
 				&& (frame < 285 || frame == 286 || (frame >= 652 && frame < 974) || frame == 975 || frame >= 1371);

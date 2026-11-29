@@ -184,7 +184,12 @@ public final class FrameBlend {
 		return new CosmeticMotion.Pick(trail.from(), trail.to(), t);
 	}
 
-	/** Another player's cosmetic from its received stack, blended between the frames the server sent. */
+	/**
+	 * Another player's cosmetic from its received stack. The stack names the cosmetic; this client
+	 * plays its animation from what it sees the wearer doing ({@link CosmeticMotion#play}). Timelines
+	 * only the server knows, and the Karat (its perch follows the server's frame), are drawn between
+	 * the frames the server sent.
+	 */
 	static void observed(ItemStackRenderState out, int entity, ItemStack stack) {
 		Identifier model = stack.get(DataComponents.ITEM_MODEL);
 		int frame = frame(stack);
@@ -192,8 +197,14 @@ public final class FrameBlend {
 			resolve(out, stack, null);
 			return;
 		}
-		WardrobeNet.State st = WardrobeNet.state;
-		WardrobeNet.Item item = st == null ? null : st.item(model.getPath());
+		WardrobeNet.Item item = WardrobeNet.animation(model.getPath());
+		if (CosmeticMotion.clientPlays(item) && !KaratMount.is(model.getPath())) {
+			CosmeticMotion.Pick pick = CosmeticMotion.play(entity, item);
+			if (pick != null) {
+				resolve(out, stack, pick);
+				return;
+			}
+		}
 		resolve(out, stack, behind("seen/" + entity + "/" + model, frame, item == null ? 20 : item.fps()));
 	}
 
