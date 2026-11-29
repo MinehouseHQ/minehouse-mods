@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -64,9 +65,11 @@ class ElementalResources(unittest.TestCase):
                         self.assertLess(shell['from'][1], 0)
                         self.assertAlmostEqual(shell['from'][2], 5.72, places=3)
                         self.assertAlmostEqual(shell['to'][0]-shell['from'][0], (4.56 if part.endswith('_wide') else 3.56) if 'arm' in part else 4.248, places=3)
-                # The underside must stay outside opaque pants through the entire loop.
+                # Fire and Ice keep their extended boot cuffs. End uses the original night model.
+                if k == 'end':
+                    continue
                 for part in ('right_leg', 'left_leg'):
-                    for i in range(96 if k == 'end' else 288):
+                    for i in range(288):
                         with self.subTest(theme=k, leg=part, frame=i):
                             model = json.loads((root / f'models/elemental/{k}/{part}/f{i}.json').read_bytes())
                             boxes = {el['name']: el for el in model['elements']}
@@ -88,14 +91,54 @@ class ElementalResources(unittest.TestCase):
                             for axis in (0, 2):
                                 self.assertEqual(edge['from'][axis], shell['from'][axis])
                                 self.assertEqual(edge['to'][axis], shell['to'][axis])
-                last = 36 if k == 'end' else 108
                 self.assertTrue((root / f'textures/item/elemental/{k}.png').read_bytes().startswith(b'\x89PNG\r\n\x1a\n'))
-                for i in (0, 12, last):
+                for i in (0, 12, 108):
                     key = f'elemental/{k}/step/f{i}'
                     self.assertTrue((root / 'items' / (key + '.json')).is_file())
             p=root/'models/elemental/end/right_arm/f0.json'
             q=root/'models/elemental/end/right_arm/f26.json'
             self.assertNotEqual(p.read_bytes(),q.read_bytes())
+
+    def test_end_rift_uses_the_night_release_art_on_all_limbs_and_footfalls(self):
+        from bake_elemental import bake
+
+        # The original atlases from the published client 1.65.1.
+        classic = '2b45819a0627db3cc3893dd639732b9fedca3c34aed01a0d898a958a5b512aa3'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'assets/minehouse-menu'
+            bake(HERE.parent / 'models/elemental', root)
+            for part in ('right_arm', 'left_arm', 'right_arm_wide', 'left_arm_wide', 'right_leg', 'left_leg'):
+                for frame in range(96):
+                    with self.subTest(part=part, frame=frame):
+                        model = json.loads((root / f'models/elemental/end/{part}/f{frame}.json').read_bytes())
+                        faces = [face for box in model['elements'] for face in box['faces'].values()]
+                        self.assertTrue(faces)
+                        hashes = set()
+                        for ref in {face['texture'] for face in faces}:
+                            namespace, path = model['textures'][ref.removeprefix('#')].split(':', 1)
+                            png = root.parent / namespace / f'textures/{path}.png'
+                            hashes.add(hashlib.sha256(png.read_bytes()).hexdigest())
+                        self.assertEqual(hashes, {classic})
+                        if part.endswith('_leg'):
+                            boxes = {box['name']: box for box in model['elements']}
+                            self.assertNotIn(part + '_toe_edge', boxes)
+                            sole = boxes[part + '_sole']
+                            self.assertAlmostEqual(sole['from'][1], -4.035, places=3)
+                            self.assertEqual(set(sole['faces']), {'down'})
+                            self.assertNotIn('rotation', sole)
+            # The original footfall uses its own atlas, separate from the boot texture.
+            step_sha = '6fc1aa291912deb5f2afef9309dd84682781ac9ea564880e57e535e0b295665c'
+            for frame in range(37):
+                with self.subTest(footfall=frame):
+                    model = json.loads((root / f'models/elemental/end/step/f{frame}.json').read_bytes())
+                    self.assertEqual(model['textures']['0'], 'minehouse-menu:item/elemental/step_end')
+                    item = json.loads((root / f'items/elemental/end/step/f{frame}.json').read_bytes())['model']
+                    if model['elements']:
+                        self.assertEqual(item, {'type': 'minecraft:model', 'model': f'minehouse-menu:elemental/end/step/f{frame}'})
+                    else:
+                        self.assertEqual(item, {'type': 'minecraft:empty'})
+            step_png = root / 'textures/item/elemental/step_end.png'
+            self.assertEqual(hashlib.sha256(step_png.read_bytes()).hexdigest(), step_sha)
 
 
 if __name__ == '__main__':
