@@ -108,6 +108,8 @@ public final class UiScreen extends Screen implements Fitting {
 	private String sliding;
 	/** The field that takes the keyboard (its node id), or null. */
 	private String focused;
+	/** The field the mouse is selecting in (held down in it), null if none. */
+	private String selectingField;
 	/** Whether we asked the game for text input (see {@link #syncTextInput()}). */
 	private boolean textInput;
 	private boolean firstRead = true;
@@ -1006,6 +1008,15 @@ public final class UiScreen extends Screen implements Fitting {
 		f.scrollTo(room, s -> font.width(s));
 		String shown = font.plainSubstrByWidth(f.text.substring(f.scroll), room);
 		g.enableScissor(n.x + 1, n.y + 1, n.x + n.w - 1, n.y + n.h - 1);
+		if (focus && f.hasSelection()) {
+			int a = Math.max(f.scroll, f.selStart());
+			int b = Math.min(f.scroll + shown.length(), f.selEnd());
+			if (b > a) {
+				int sx0 = x0 + font.width(f.text.substring(f.scroll, a));
+				int sx1 = x0 + font.width(f.text.substring(f.scroll, b));
+				g.fill(sx0, ty - 1, sx1, ty + 9, SELECTION);
+			}
+		}
 		g.text(font, Component.literal(shown), x0, ty, on ? Theme.FG : Theme.DISABLED, false);
 		if (focus && caretOn()) {
 			int cx = x0 + font.width(f.text.substring(f.scroll, f.cursor));
@@ -1270,6 +1281,17 @@ public final class UiScreen extends Screen implements Fitting {
 		for (int i = f.topLine; i < Math.min(lines.size(), f.topLine + rows); i++) {
 			int[] r = lines.get(i);
 			int y = ty + (i - f.topLine) * UiTree.LINE;
+			if (focus && f.hasSelection()) {
+				int a = Math.max(r[0], f.selStart());
+				int b = Math.min(r[1], f.selEnd());
+				// The line break (or the space the line wrapped at) after it is selected too: a little more.
+				boolean past = f.selEnd() > r[1] && f.selStart() <= r[1];
+				if (b > a || past) {
+					int sx0 = x0 + font.width(f.text.substring(r[0], Math.min(a, r[1])));
+					int sx1 = x0 + font.width(f.text.substring(r[0], Math.max(Math.min(a, r[1]), b))) + (past ? 3 : 0);
+					g.fill(sx0, y - 1, sx1, y + 9, SELECTION);
+				}
+			}
 			g.text(font, Component.literal(f.text.substring(r[0], r[1])), x0, y, on ? Theme.FG : Theme.DISABLED, false);
 			if (focus && i == caretLine && caretOn()) {
 				int cx = x0 + font.width(f.text.substring(r[0], Math.max(r[0], Math.min(f.cursor, r[1]))));
@@ -1289,6 +1311,9 @@ public final class UiScreen extends Screen implements Fitting {
 			g.text(font, left, n.x + n.w - 6 - font.width(left), n.y + n.h - 10, Theme.FAINT, false);
 		}
 	}
+
+	/** Behind selected text in a field: the accent, see-through. */
+	private static final int SELECTION = (Theme.ACCENT & 0xFFFFFF) | 0x70000000;
 
 	private static boolean caretOn() {
 		return System.currentTimeMillis() / 500 % 2 == 0;
@@ -1664,41 +1689,7 @@ public final class UiScreen extends Screen implements Fitting {
 			}
 		}
 		if (f != null && !event.isEscape()) {
-			int key = event.key();
-			boolean word = event.hasControlDown();
-			if (event.isConfirmation() && f.multiline && !event.hasControlDown()) {
-				f.insert("\n");
-			} else if (f.multiline && (event.isUp() || event.isDown())) {
-				Node n = focusedNode();
-				if (n != null) f.vertical(event.isUp() ? -1 : 1, f.wrap(n.w - 14, s -> font.width(s)), s -> font.width(s));
-			} else if (event.isConfirmation()) {
-				Node n = focusedNode();
-				JsonObject submit = n == null || n.flag("disabled") ? null : n.obj("submit");
-				if (submit != null) send(submit);
-			} else if (event.isPaste()) {
-				f.insert(minecraft.keyboardHandler.getClipboard());
-			} else if (event.isCopy()) {
-				minecraft.keyboardHandler.setClipboard(f.text);
-			} else if (event.isCut()) {
-				minecraft.keyboardHandler.setClipboard(f.text);
-				f.clear();
-			} else if (event.isSelectAll()) {
-				f.end();
-			} else if (key == com.mojang.blaze3d.platform.InputConstants.KEY_BACKSPACE) {
-				f.backspace(word);
-			} else if (key == com.mojang.blaze3d.platform.InputConstants.KEY_DELETE) {
-				f.delete(word);
-			} else if (event.isLeft()) {
-				f.left(word);
-			} else if (event.isRight()) {
-				f.right(word);
-			} else if (key == com.mojang.blaze3d.platform.InputConstants.KEY_HOME) {
-				f.home();
-			} else if (key == com.mojang.blaze3d.platform.InputConstants.KEY_END) {
-				f.end();
-			} else if (event.isCycleFocus()) {
-				cycleFocus(event.hasShiftDown());
-			}
+			fieldKey(f, event);
 			// Typing doesn't reach the game's keys (inventory, chat, ...).
 			return true;
 		}
@@ -1723,6 +1714,94 @@ public final class UiScreen extends Screen implements Fitting {
 			}
 		}
 		return super.keyPressed(event);
+	}
+
+	/**
+	 * The keys of a text field, as in any text box of the system: Ctrl+A/C/X/V/Z/Y, Shift with the
+	 * arrows, Home/End and the mouse select; Ctrl (Option on a Mac) moves and deletes by words. On a
+	 * Mac the shortcuts are on Cmd, Cmd+arrows go to the line's start and end, Cmd+Backspace deletes
+	 * to the line's start (Timur 29.11: Ctrl+A did nothing, there was no selection at all).
+	 */
+	private void fieldKey(UiField f, net.minecraft.client.input.KeyEvent event) {
+		int key = event.key();
+		boolean mac = net.minecraft.client.input.InputQuirks.REPLACE_CTRL_KEY_WITH_CMD_KEY;
+		// Ctrl on Windows and Linux, Cmd on a Mac.
+		boolean cmd = event.hasControlDownWithQuirk();
+		boolean shift = event.hasShiftDown();
+		boolean word = mac ? event.hasAltDown() : event.hasControlDown();
+		int sk = event.shortcutKey();
+		Node n = focusedNode();
+		java.util.function.Supplier<List<int[]>> lines = () -> f.wrap((n == null ? 200 : n.w) - 14, s -> font.width(s));
+		if (event.isConfirmation() && f.multiline && !event.hasControlDown() && !cmd) {
+			f.insert("\n");
+		} else if (event.isConfirmation()) {
+			JsonObject submit = n == null || n.flag("disabled") ? null : n.obj("submit");
+			if (submit != null) send(submit);
+		} else if (event.isSelectAll()) {
+			f.selectAll();
+		} else if (event.isCopy()) {
+			if (f.hasSelection()) minecraft.keyboardHandler.setClipboard(f.selected());
+		} else if (event.isCut()) {
+			if (f.hasSelection()) minecraft.keyboardHandler.setClipboard(f.cut());
+		} else if (event.isPaste()) {
+			f.paste(minecraft.keyboardHandler.getClipboard());
+		} else if (cmd && !event.hasAltDown() && sk == 'z') {
+			if (shift) f.redo();
+			else f.undo();
+		} else if (cmd && !shift && !event.hasAltDown() && sk == 'y' && !mac) {
+			f.redo();
+		} else if (key == com.mojang.blaze3d.platform.InputConstants.KEY_BACKSPACE) {
+			if (mac && cmd) f.backspaceLine();
+			else f.backspace(word);
+		} else if (key == com.mojang.blaze3d.platform.InputConstants.KEY_DELETE) {
+			if (mac && cmd) f.deleteLine();
+			else f.delete(word);
+		} else if (event.isUp() || event.isDown()) {
+			int dir = event.isUp() ? -1 : 1;
+			if (mac && cmd) {
+				if (dir < 0) f.home(shift);
+				else f.end(shift);
+			} else if (f.multiline) {
+				f.vertical(dir, lines.get(), s -> font.width(s), shift);
+			} else if (dir < 0) {
+				f.home(shift);
+			} else {
+				f.end(shift);
+			}
+		} else if (event.isLeft() || event.isRight()) {
+			boolean left = event.isLeft();
+			if (mac && cmd) {
+				// Cmd+arrow: to the start or end of the line.
+				if (f.multiline) {
+					if (left) f.lineHome(lines.get(), shift);
+					else f.lineEnd(lines.get(), shift);
+				} else if (left) {
+					f.home(shift);
+				} else {
+					f.end(shift);
+				}
+			} else if (left) {
+				f.left(word, shift);
+			} else {
+				f.right(word, shift);
+			}
+		} else if (key == com.mojang.blaze3d.platform.InputConstants.KEY_HOME || key == com.mojang.blaze3d.platform.InputConstants.KEY_END) {
+			boolean home = key == com.mojang.blaze3d.platform.InputConstants.KEY_HOME;
+			// Ctrl+Home/End (Cmd on a Mac): the whole text; alone, in several lines: the line.
+			if (f.multiline && !cmd && !event.hasControlDown()) {
+				if (home) f.lineHome(lines.get(), shift);
+				else f.lineEnd(lines.get(), shift);
+			} else if (home) {
+				f.home(shift);
+			} else {
+				f.end(shift);
+			}
+		} else if (f.multiline && (key == com.mojang.blaze3d.platform.InputConstants.KEY_PAGEUP || key == com.mojang.blaze3d.platform.InputConstants.KEY_PAGEDOWN)) {
+			int dir = key == com.mojang.blaze3d.platform.InputConstants.KEY_PAGEUP ? -1 : 1;
+			for (int i = 0, r = n == null ? 1 : rows(n); i < r; i++) f.vertical(dir, lines.get(), s -> font.width(s), shift);
+		} else if (event.isCycleFocus()) {
+			cycleFocus(event.hasShiftDown());
+		}
 	}
 
 	/** Tab: the next field (in the order they are in the window). */
@@ -1846,14 +1925,13 @@ public final class UiScreen extends Screen implements Fitting {
 		}
 		Node field = find(mx, my, n -> n.type.equals("input") && n.id != null && fields.containsKey(n.id) && !n.flag("disabled"));
 		if (field != null) {
+			boolean same = field.id.equals(focused);
 			focused = field.id;
 			UiField f = fields.get(field.id);
-			if (f.multiline) {
-				var lines = f.wrap(field.w - 14, s -> font.width(s));
-				f.clickAt(lines, f.topLine + (int) Math.floor((my - field.y - 4) / UiTree.LINE), mx - (field.x + 5), s -> font.width(s));
-			} else {
-				f.clickAt(mx - (field.x + 5), s -> font.width(s));
-			}
+			// Shift+click stretches the selection; a click into a field that was not focused starts afresh.
+			placeCaret(field, f, mx, my, same && event.hasShiftDown());
+			if (doubleClick) f.selectWord();
+			else selectingField = field.id;
 			return true;
 		}
 		focused = null;
@@ -1890,12 +1968,28 @@ public final class UiScreen extends Screen implements Fitting {
 		return super.mouseClicked(event, doubleClick);
 	}
 
+	/** The caret to where the mouse is in the field; {@code select}: the selection runs from where it was. */
+	private void placeCaret(Node field, UiField f, double mx, double my, boolean select) {
+		if (f.multiline) {
+			var lines = f.wrap(field.w - 14, s -> font.width(s));
+			f.clickAt(lines, f.topLine + (int) Math.floor((my - field.y - 4) / UiTree.LINE), mx - (field.x + 5), s -> font.width(s), select);
+		} else {
+			f.clickAt(mx - (field.x + 5), s -> font.width(s), select);
+		}
+	}
+
 	@Override
 	public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
 		if (ranging != null) {
 			Node n = timelineNode(ranging);
 			UiRange r = ranges.get(ranging);
 			if (n != null && r != null) r.drag(timelineFraction(n, event.x()));
+			return true;
+		}
+		if (selectingField != null) {
+			UiField f = fields.get(selectingField);
+			Node n = f == null ? null : focusedNode();
+			if (n != null && selectingField.equals(focused)) placeCaret(n, f, event.x(), event.y(), true);
 			return true;
 		}
 		if (sliding != null) {
@@ -1936,6 +2030,7 @@ public final class UiScreen extends Screen implements Fitting {
 		}
 		dragging = false;
 		scrollDrag = null;
+		selectingField = null;
 		if (ranging != null) {
 			Node n = timelineNode(ranging);
 			UiRange r = ranges.get(ranging);

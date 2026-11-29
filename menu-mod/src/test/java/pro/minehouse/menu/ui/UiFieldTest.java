@@ -94,4 +94,107 @@ class UiFieldTest {
 		f.insert("a\nb");
 		assertEquals("ab", f.text);
 	}
+
+	@Test
+	void selectAllThenTypingReplacesEverything() {
+		UiField f = new UiField("hello", 64, false);
+		f.selectAll();
+		assertEquals("hello", f.selected());
+		f.insert("x");
+		assertEquals("x", f.text);
+		assertEquals(1, f.cursor);
+		assertEquals(false, f.hasSelection());
+	}
+
+	@Test
+	void shiftArrowsSelectAndBackspaceDeletesTheSelection() {
+		UiField f = new UiField("hello big world", 64, false);
+		f.left(true, true);
+		assertEquals("world", f.selected());
+		f.left(true, true);
+		assertEquals("big world", f.selected());
+		f.right(false, true);
+		assertEquals("ig world", f.selected());
+		f.backspace(false);
+		assertEquals("hello b", f.text);
+		f.home(true);
+		assertEquals(0, f.selStart());
+		f.right(false);
+		// Right with a selection goes to its end, without moving further.
+		assertEquals(7, f.cursor);
+		assertEquals(false, f.hasSelection());
+	}
+
+	@Test
+	void cutTakesOnlyTheSelection() {
+		UiField f = new UiField("one two", 64, false);
+		assertEquals("", f.cut());
+		f.left(true, true);
+		assertEquals("two", f.cut());
+		assertEquals("one ", f.text);
+		f.paste("a\nb");
+		assertEquals("one a b", f.text);
+	}
+
+	@Test
+	void undoAndRedo() {
+		UiField f = new UiField("", 64, false);
+		f.insert("a");
+		f.insert("b");
+		f.insert("c");
+		f.insert(" ");
+		f.insert("d");
+		assertEquals("abc d", f.text);
+		f.undo();
+		assertEquals("abc ", f.text);
+		f.undo();
+		assertEquals("", f.text);
+		f.redo();
+		assertEquals("abc ", f.text);
+		f.selectAll();
+		f.backspace(false);
+		assertEquals("", f.text);
+		f.undo();
+		assertEquals("abc ", f.text);
+		f.redo();
+		assertEquals("", f.text);
+	}
+
+	@Test
+	void theServerValueIsNotUndone() {
+		UiField f = new UiField("start", 64, false);
+		assertEquals(false, f.undo());
+		assertEquals("start", f.text);
+	}
+
+	@Test
+	void doubleClickSelectsTheWord() {
+		UiField f = new UiField("hello big world", 64, false);
+		f.moveTo(7, false);
+		f.selectWord();
+		assertEquals("big", f.selected());
+	}
+
+	@Test
+	void homeEndOfTheLineAndShiftDownInSeveralLines() {
+		UiField f = new UiField("aaa\nbbbb\ncc", 100, false, true);
+		var lines = f.wrap(500, s -> s.length() * 6);
+		f.moveTo(6, false);
+		f.lineHome(lines, false);
+		assertEquals(4, f.cursor);
+		f.lineEnd(lines, true);
+		assertEquals("bbbb", f.selected());
+		f.vertical(1, lines, s -> s.length() * 6, true);
+		assertEquals("bbbb\ncc", f.selected());
+		f.backspaceLine();
+		assertEquals("aaa\n", f.text);
+	}
+
+	@Test
+	void dragFromRightToLeftSelects() {
+		UiField f = new UiField("abcdef", 64, false);
+		f.clickAt(30, s -> s.length() * 6);
+		f.clickAt(6, s -> s.length() * 6, true);
+		assertEquals("bcde", f.selected());
+	}
 }
