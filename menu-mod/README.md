@@ -355,6 +355,6 @@ xvfb-run ./gradlew runSelftestClient -Pselftest=rift -PselftestDir=run-selftest-
 `white-list=false`, Steve в `ops.json`), потом `./gradlew runDemoClient`. Скриншоты лягут в
 `run-demo/screenshots/`.
 
-Поменял мод: подними `version` в `gradle.properties`. После мёржа в `main` minehouse-server CI
-(`.github/workflows/mod-jars.yml`) сам соберёт jar и закоммитит его в minehouse-landing
+Поменял мод: версию не трогай. После мёржа в `main` minehouse-server CI
+(`.github/workflows/mod-jars.yml`) сам поднимет её, соберёт jar и закоммитит его в minehouse-landing
 `modpack/minehouse-client.jar`, сайт раздаст его в сборке и автообновлении.
