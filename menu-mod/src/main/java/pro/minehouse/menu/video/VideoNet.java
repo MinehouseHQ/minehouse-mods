@@ -25,6 +25,10 @@ import pro.minehouse.menu.ui.UiScreen;
  * {@code url} is a folder with {@code video.json} (the intro format: version, fps, gop, frames,
  * width, height, video, audio) and the files it names. {@code play:false} only downloads it ahead.
  * A server window open at the time (the wardrobe) steps away and comes back when the video ends.
+ *
+ * <p>A client from 30.11 on: {@code minehouse-ui:video_seen} {@code {"id","version"}} back to the server once
+ * the video was really on screen, so a trailer that failed to load or was closed while loading is
+ * shown again next time. Listening on {@code minehouse-ui:video_acks} tells the server we send it.
  */
 public final class VideoNet {
 	public record VideoPayload(String json) implements CustomPacketPayload {
@@ -37,12 +41,45 @@ public final class VideoNet {
 		}
 	}
 
+	/** Never sent: the server only checks that we listen on it (we send {@link SeenPayload}). */
+	public record AcksPayload(String json) implements CustomPacketPayload {
+		static final Type<AcksPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-ui", "video_acks"));
+		static final StreamCodec<FriendlyByteBuf, AcksPayload> CODEC = ByteBufCodecs.stringUtf8(256).map(AcksPayload::new, AcksPayload::json).cast();
+
+		@Override
+		public Type<AcksPayload> type() {
+			return TYPE;
+		}
+	}
+
+	/** The video was watched: {@code {"id","version"}}. */
+	public record SeenPayload(String json) implements CustomPacketPayload {
+		static final Type<SeenPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-ui", "video_seen"));
+		static final StreamCodec<FriendlyByteBuf, SeenPayload> CODEC = ByteBufCodecs.stringUtf8(512).map(SeenPayload::new, SeenPayload::json).cast();
+
+		@Override
+		public Type<SeenPayload> type() {
+			return TYPE;
+		}
+	}
+
 	private VideoNet() {
 	}
 
 	public static void init() {
 		PayloadTypeRegistry.clientboundPlay().register(VideoPayload.TYPE, VideoPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(AcksPayload.TYPE, AcksPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(SeenPayload.TYPE, SeenPayload.CODEC);
 		ClientPlayNetworking.registerGlobalReceiver(VideoPayload.TYPE, (payload, context) -> receive(context.client(), payload.json()));
+		ClientPlayNetworking.registerGlobalReceiver(AcksPayload.TYPE, (payload, context) -> { });
+	}
+
+	static void watched(String id, String version) {
+		if (!ClientPlayNetworking.canSend(SeenPayload.TYPE)) return;
+		JsonObject o = new JsonObject();
+		o.addProperty("id", id);
+		o.addProperty("version", version);
+		ClientPlayNetworking.send(new SeenPayload(o.toString()));
 	}
 
 	static void receive(Minecraft mc, String raw) {

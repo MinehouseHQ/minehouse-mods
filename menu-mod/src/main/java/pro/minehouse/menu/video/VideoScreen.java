@@ -7,11 +7,13 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 import pro.minehouse.menu.Tr;
+import pro.minehouse.menu.intro.Intro;
 import pro.minehouse.menu.intro.IntroScreen;
 
 /**
  * Black, with the download's progress, until the video is on disk; then the intro player shows it.
- * Any key, click or Esc skips (here and in the player) and goes back.
+ * Only Esc leaves (here and in the player's «Пропустить»): a stray key or click while it loads used
+ * to end it unseen. When it was really watched, the server is told ({@link VideoNet#watched}).
  */
 final class VideoScreen extends Screen {
 	private final VideoCache.Job job;
@@ -32,7 +34,13 @@ final class VideoScreen extends Screen {
 		switch (this.job.state) {
 			case READY -> {
 				this.done = true;
-				this.minecraft.gui.setScreen(new IntroScreen(this.back, this.job.meta, this.job.dir, true, true));
+				IntroScreen[] player = new IntroScreen[1];
+				Intro.Meta meta = this.job.meta;
+				player[0] = new IntroScreen(() -> {
+					if (player[0].watched()) VideoNet.watched(this.job.id, meta.version());
+					this.back.run();
+				}, meta, this.job.dir, true, true);
+				this.minecraft.gui.setScreen(player[0]);
 			}
 			case FAILED -> this.leave();
 			default -> {
@@ -54,7 +62,7 @@ final class VideoScreen extends Screen {
 		if (p > 0) {
 			graphics.fill(cx - w / 2, cy + 4, cx - w / 2 + Math.round(w * p), cy + 6, 0xFFA78BFA);
 		}
-		String hint = Tr.s("Любая клавиша — пропустить", "Any key to skip");
+		String hint = Tr.s("Esc — пропустить", "Esc to skip");
 		graphics.text(this.font, hint, this.width - this.font.width(hint) - 6, this.height - 14, 0x80FFFFFF, true);
 	}
 
@@ -64,13 +72,12 @@ final class VideoScreen extends Screen {
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
-		this.leave();
+		if (event.isEscape()) this.leave();
 		return true;
 	}
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		this.leave();
 		return true;
 	}
 

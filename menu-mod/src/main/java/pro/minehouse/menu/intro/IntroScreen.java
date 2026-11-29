@@ -44,6 +44,7 @@ public final class IntroScreen extends Screen {
 	private boolean started;
 	private boolean hasFrame;
 	private boolean finished;
+	private boolean reachedEnd;
 	private long waitStart = -1;
 	private double length;
 	private long silentStart = -1;
@@ -133,6 +134,7 @@ public final class IntroScreen extends Screen {
 			MinehouseMenu.LOG.info("Intro is too slow here ({} frames in {} s), it can be skipped now", this.shownFrames, String.format("%.1f", this.time()));
 		} else if (this.time() >= this.length || (System.nanoTime() - this.playStart) / 1e9 > this.length + 10) {
 			// the wall-clock limit keeps an unskippable intro from hanging if audio stalls
+			this.reachedEnd = this.hasFrame;
 			this.finish();
 		}
 	}
@@ -184,13 +186,11 @@ public final class IntroScreen extends Screen {
 		}
 		if (this.video) {
 			// A box, not a faint hint: the player came for the wardrobe and may want it at once.
-			String label = Tr.s("Пропустить  ›", "Skip  ›");
-			int bw = this.font.width(label) + 16;
-			int bx = this.width - bw - 10;
-			int by = this.height - 26;
-			boolean over = mouseX >= bx && mouseX < bx + bw && mouseY >= by && mouseY < by + 16;
-			graphics.fill(bx, by, bx + bw, by + 16, over ? 0xC0303036 : 0x90101014);
-			graphics.text(this.font, label, bx + 8, by + 4, over ? 0xFFFFFFFF : 0xFFD4D4D8, false);
+			String label = skipLabel();
+			int[] b = this.skipBox();
+			boolean over = this.overSkip(mouseX, mouseY);
+			graphics.fill(b[0], b[1], b[0] + b[2], b[1] + b[3], over ? 0xC0303036 : 0x90101014);
+			graphics.text(this.font, label, b[0] + 8, b[1] + 4, over ? 0xFFFFFFFF : 0xFFD4D4D8, false);
 		} else if (this.skippable && t > 1.5 && t < this.length - 2.0) {
 			String hint = Tr.s("Любая клавиша — пропустить", "Any key to skip");
 			int a = (int) (Math.min(1.0, (t - 1.5) / 0.5) * 110);
@@ -211,8 +211,38 @@ public final class IntroScreen extends Screen {
 		}
 	}
 
+	private static String skipLabel() {
+		return Tr.s("Пропустить  ›  Esc", "Skip  ›  Esc");
+	}
+
+	/** The «Пропустить» box of a video: x, y, w, h. */
+	private int[] skipBox() {
+		int bw = this.font.width(skipLabel()) + 16;
+		return new int[] {this.width - bw - 10, this.height - 26, bw, 16};
+	}
+
+	private boolean overSkip(double mouseX, double mouseY) {
+		int[] b = this.skipBox();
+		return mouseX >= b[0] && mouseX < b[0] + b[2] && mouseY >= b[1] && mouseY < b[1] + b[3];
+	}
+
+	/**
+	 * A video in game is skipped only on purpose: Esc or its box. The player has just pressed O or
+	 * clicked their way into the wardrobe, and a stray key, a held one or a click used to end the
+	 * trailer before it was seen (Тимур, 29.11: «у некоторых не играет в первый раз»).
+	 */
+	private boolean deliberate() {
+		return this.started && (System.nanoTime() - this.playStart) / 1e9 > 0.4;
+	}
+
 	@Override
 	public boolean keyPressed(KeyEvent event) {
+		if (this.video) {
+			if (event.isEscape() && this.deliberate()) {
+				this.finish();
+			}
+			return true;
+		}
 		if (this.skippable) {
 			this.finish();
 		}
@@ -221,10 +251,21 @@ public final class IntroScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		if (this.video) {
+			if (this.deliberate() && this.overSkip(event.x(), event.y())) {
+				this.finish();
+			}
+			return true;
+		}
 		if (this.skippable) {
 			this.finish();
 		}
 		return true;
+	}
+
+	/** Whether the video was really on screen (two seconds of frames, or to the end), not just opened. */
+	public boolean watched() {
+		return this.reachedEnd || this.shownFrames >= 2 * this.meta.fps();
 	}
 
 	@Override
