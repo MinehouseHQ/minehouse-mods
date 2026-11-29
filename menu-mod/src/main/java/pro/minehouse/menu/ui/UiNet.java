@@ -98,6 +98,17 @@ public final class UiNet {
 		}
 	}
 
+	/** Registered only to tell the server this client draws timelines and field suggestions (node "timeline", input "suggest", client 1.68.0+). */
+	public record TimelineFeature() implements CustomPacketPayload {
+		static final Type<TimelineFeature> TYPE = new Type<>(Identifier.fromNamespaceAndPath(NS, "timeline"));
+		static final StreamCodec<FriendlyByteBuf, TimelineFeature> CODEC = StreamCodec.unit(new TimelineFeature());
+
+		@Override
+		public Type<TimelineFeature> type() {
+			return TYPE;
+		}
+	}
+
 	private UiNet() {
 	}
 
@@ -116,6 +127,9 @@ public final class UiNet {
 		});
 		PayloadTypeRegistry.clientboundPlay().register(CheckFeature.TYPE, CheckFeature.CODEC);
 		ClientPlayNetworking.registerGlobalReceiver(CheckFeature.TYPE, (payload, context) -> {
+		});
+		PayloadTypeRegistry.clientboundPlay().register(TimelineFeature.TYPE, TimelineFeature.CODEC);
+		ClientPlayNetworking.registerGlobalReceiver(TimelineFeature.TYPE, (payload, context) -> {
 		});
 		net.fabricmc.fabric.api.client.rendering.v1.PictureInPictureRendererRegistry.register(context -> new pro.minehouse.menu.explainer.ExplainerRenderer());
 		ClientPlayNetworking.registerGlobalReceiver(WindowPayload.TYPE, (payload, context) -> receive(context.client(), payload.json()));

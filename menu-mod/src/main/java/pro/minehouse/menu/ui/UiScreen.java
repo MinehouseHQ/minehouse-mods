@@ -83,6 +83,21 @@ public final class UiScreen extends Screen implements Fitting {
 	private final Map<String, UiSlider> sliders = new HashMap<>();
 	/** Checkboxes and switches by node id, kept the same way. */
 	private final Map<String, UiCheck> checks = new HashMap<>();
+	/** Suggestions under the focused field (node "input" with "suggest"): shown, picked, where. */
+	private List<String> suggestShown = List.of();
+	private int suggestPick;
+	private String suggestFor;
+	private String suggestText;
+	/** What the field held when a suggestion was taken: hidden until it changes. */
+	private String suggestTaken;
+	private int[] suggestBox;
+	private JsonArray suggestSrc;
+	private List<String> suggestAll = List.of();
+	private static final int SUGGEST_ROW = 11;
+	/** Timelines by node id, kept the same way. */
+	private final Map<String, UiRange> ranges = new HashMap<>();
+	/** The timeline being dragged (its node id), or null. */
+	private String ranging;
 	/** The slider being dragged (its node id), or null. */
 	private String sliding;
 	/** The field that takes the keyboard (its node id), or null. */
@@ -209,6 +224,19 @@ public final class UiScreen extends Screen implements Fitting {
 			}
 		}
 		if (sliding != null && !sliders.containsKey(sliding)) sliding = null;
+		Map<String, UiRange> seenRanges = new HashMap<>();
+		for (Panel p : panels) collectRanges(p.node(), seenRanges);
+		ranges.keySet().retainAll(seenRanges.keySet());
+		for (Map.Entry<String, UiRange> e : seenRanges.entrySet()) {
+			UiRange now = e.getValue();
+			UiRange was = ranges.get(e.getKey());
+			// Being dragged, it stays under the mouse; else what the player picked stays until the server says something else.
+			if (was == null || (!e.getKey().equals(ranging) && (was.serverFrom != now.serverFrom || was.serverTo != now.serverTo
+					|| was.start != now.start || was.end != now.end))) {
+				ranges.put(e.getKey(), now);
+			}
+		}
+		if (ranging != null && !ranges.containsKey(ranging)) ranging = null;
 		java.util.Set<String> hadFields = new java.util.HashSet<>(fields.keySet());
 		fields.keySet().retainAll(seen.keySet());
 		for (Map.Entry<String, UiField> e : seen.entrySet()) {
@@ -238,6 +266,16 @@ public final class UiScreen extends Screen implements Fitting {
 			outSliders.put(n.id, new UiSlider(dbl(n, "min", 0), dbl(n, "max", 1), dbl(n, "step", 0), dbl(n, "value", dbl(n, "min", 0))));
 		}
 		for (Node c : n.children) collectFields(c, out, outSliders, outChecks);
+	}
+
+	private static void collectRanges(Node n, Map<String, UiRange> out) {
+		if (n.type.equals("timeline") && n.id != null) {
+			long end = (long) dbl(n, "end", 0);
+			long start = (long) dbl(n, "start", end - 6 * 3600);
+			out.put(n.id, new UiRange(start, end, (long) dbl(n, "from", end - 600), (long) dbl(n, "to", end),
+					(long) dbl(n, "min", 300), (long) dbl(n, "click", 1200)));
+		}
+		for (Node c : n.children) collectRanges(c, out);
 	}
 
 	private static double dbl(Node n, String key, double fallback) {
@@ -526,8 +564,63 @@ public final class UiScreen extends Screen implements Fitting {
 			draw(g, n, mouseX, mouseY, time, false, null);
 		}
 		drawHints(g);
-		Node tip = find(mouseX, mouseY, n -> tooltip(n) != null);
+		drawSuggest(g, mouseX, mouseY);
+		Node tip = suggestBox != null ? null : find(mouseX, mouseY, n -> tooltip(n) != null);
 		if (tip != null) g.setTooltipForNextFrame(font, Component.literal(tooltip(tip)), mouseX, mouseY);
+	}
+
+	/** The list under the focused field: matches of what is typed, the picked one lit. */
+	private void drawSuggest(GuiGraphicsExtractor g, int mx, int my) {
+		suggestShown = List.of();
+		suggestBox = null;
+		if (focused == null || wheel != null) return;
+		Node n = focusedNode();
+		UiField f = fields.get(focused);
+		if (n == null || f == null || f.multiline) return;
+		JsonElement e = n.json.get("suggest");
+		if (e == null || !e.isJsonArray()) return;
+		JsonArray arr = e.getAsJsonArray();
+		if (arr != suggestSrc) {
+			suggestSrc = arr;
+			List<String> all = new ArrayList<>();
+			for (JsonElement x : arr) {
+				if (x.isJsonPrimitive()) all.add(x.getAsString());
+			}
+			suggestAll = all;
+		}
+		if (!focused.equals(suggestFor) || !f.text.equals(suggestText)) {
+			suggestPick = 0;
+			suggestFor = focused;
+			suggestText = f.text;
+		}
+		if (f.text.equals(suggestTaken)) return;
+		List<String> m = UiSuggest.match(suggestAll, f.text, 6);
+		if (m.isEmpty()) return;
+		if (suggestPick >= m.size()) suggestPick = 0;
+		int x = n.x;
+		int y = n.y + n.h + 1;
+		int w = n.w;
+		int h = m.size() * SUGGEST_ROW + 2;
+		suggestShown = m;
+		suggestBox = new int[] {x, y, w, h};
+		card(g, x, y, x + w, y + h, 0xFF09090B, Theme.BORDER);
+		for (int i = 0; i < m.size(); i++) {
+			int ry = y + 1 + i * SUGGEST_ROW;
+			boolean over = mx >= x && mx < x + w && my >= ry && my < ry + SUGGEST_ROW;
+			if (i == suggestPick || over) g.fill(x + 1, ry, x + w - 1, ry + SUGGEST_ROW, i == suggestPick ? 0xFF3F3F46 : Theme.HOVER_BG);
+			Component c = Component.literal(font.plainSubstrByWidth(m.get(i), w - 10));
+			g.text(font, c, x + 5, ry + 2, i == suggestPick ? Theme.FG : Theme.MUTED, false);
+		}
+	}
+
+	private void takeSuggest(String s) {
+		UiField f = focused == null ? null : fields.get(focused);
+		if (f == null) return;
+		f.clear();
+		f.insert(s);
+		suggestTaken = f.text;
+		suggestShown = List.of();
+		suggestBox = null;
 	}
 
 	/** A node's tooltip; a tab shown as an icon only gets its name. */
@@ -579,6 +672,7 @@ public final class UiScreen extends Screen implements Fitting {
 			case "button" -> button(g, n, hover);
 			case "input" -> input(g, n, hover);
 			case "slider" -> slider(g, n, hover);
+			case "timeline" -> timeline(g, n, mx, my, hover);
 			case "check" -> check(g, n, hover);
 			case "tabs" -> {
 				tabs(g, n, mx, my);
@@ -777,6 +871,121 @@ public final class UiScreen extends Screen implements Fitting {
 		String text = (label == null || label.isEmpty() ? "" : label + ": ") + sl.text() + n.str("unit", "");
 		Component c = Component.literal(font.plainSubstrByWidth(text, n.w - 8));
 		g.text(font, c, n.x + (n.w - font.width(c)) / 2, n.y + (n.h - 8) / 2, on ? Theme.FG : Theme.DISABLED, true);
+	}
+
+	private static final java.time.format.DateTimeFormatter TL_HM = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
+	private static final java.time.format.DateTimeFormatter TL_DAY = java.time.format.DateTimeFormatter.ofPattern("dd.MM");
+	private static final long[] TL_STEPS = {300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400};
+
+	private static String clock(long t, boolean day) {
+		return java.time.Instant.ofEpochSecond(t).atZone(java.time.ZoneId.systemDefault()).format(day ? TL_DAY : TL_HM);
+	}
+
+	/** Left and right ends of a timeline's track, inside its border. */
+	private static int[] timelineSpan(Node n) {
+		return new int[] {n.x + 2, n.x + n.w - 2};
+	}
+
+	private static int timelineX(Node n, UiRange r, long t) {
+		int[] s = timelineSpan(n);
+		return s[0] + (int) Math.round((s[1] - s[0]) * r.fraction(t));
+	}
+
+	/**
+	 * A timeline: the track with hour lines, coloured marks (what happened when), the picked stretch
+	 * over them, the times under the track (the player's own clock) and the stretch's times in accent.
+	 */
+	private void timeline(GuiGraphicsExtractor g, Node n, int mx, int my, boolean hover) {
+		UiRange r = n.id == null ? null : ranges.get(n.id);
+		boolean on = r != null && !n.flag("disabled");
+		int y0 = n.y;
+		int y1 = n.y + UiTree.TIMELINE_TRACK;
+		boolean overTrack = on && mx >= n.x && mx < n.x + n.w && my >= y0 && my < y1;
+		card(g, n.x, y0, n.x + n.w, y1, Theme.MUTED_BG, n.id != null && n.id.equals(ranging) ? Theme.ACCENT : overTrack ? Theme.FAINT : Theme.BORDER);
+		if (r == null) return;
+		int[] span = timelineSpan(n);
+		long len = Math.max(1, r.end - r.start);
+		long step = TL_STEPS[TL_STEPS.length - 1];
+		for (long st : TL_STEPS) {
+			if ((span[1] - span[0]) * (double) st / len >= 34) {
+				step = st;
+				break;
+			}
+		}
+		long off = java.time.ZoneId.systemDefault().getRules().getOffset(java.time.Instant.ofEpochSecond(r.start)).getTotalSeconds();
+		long first = Math.floorDiv(r.start + off + step - 1, step) * step - off;
+		g.enableScissor(n.x, n.y, n.x + n.w, n.y + n.h);
+		for (long t = first; t <= r.end; t += step) {
+			int x = timelineX(n, r, t);
+			g.fill(x, y0 + 1, x + 1, y1 - 1, 0xFF27272A);
+			Component c = Component.literal(clock(t, step >= 86400));
+			int w = font.width(c);
+			int lx = Math.max(n.x, Math.min(n.x + n.w - w, x - w / 2));
+			g.text(font, c, lx, y1 + 3, Theme.FAINT, false);
+		}
+		// Marks: a thin bar each, coloured by what it was.
+		com.google.gson.JsonElement marks = n.json.get("marks");
+		String tip = null;
+		int tipCount = 0;
+		if (marks != null && marks.isJsonArray()) {
+			for (com.google.gson.JsonElement e : marks.getAsJsonArray()) {
+				if (!e.isJsonObject()) continue;
+				JsonObject m = e.getAsJsonObject();
+				long t = m.has("t") ? m.get("t").getAsLong() : 0;
+				if (t < r.start || t > r.end) continue;
+				int x = timelineX(n, r, t);
+				int color = UiTree.color(UiTree.str(m, "c", null), Theme.MUTED);
+				g.fill(x, y0 + 4, x + 1, y1 - 4, color);
+				if (overTrack && Math.abs(mx - x) <= 2) {
+					if (tip == null) tip = UiTree.str(m, "tip", null);
+					tipCount++;
+				}
+			}
+		}
+		// The picked stretch.
+		int sx0 = timelineX(n, r, r.from);
+		int sx1 = Math.max(sx0 + 2, timelineX(n, r, r.to));
+		int accent = on ? Theme.ACCENT : Theme.DISABLED;
+		g.fill(sx0, y0 + 1, sx1, y1 - 1, (accent & 0xFFFFFF) | 0x45000000);
+		g.fill(sx0, y0 + 1, sx0 + 1, y1 - 1, accent);
+		g.fill(sx1 - 1, y0 + 1, sx1, y1 - 1, accent);
+		if (overTrack) {
+			int hy = y0 + UiTree.TIMELINE_TRACK / 2 - 3;
+			g.fill(sx0 - 1, hy, sx0 + 2, hy + 6, Theme.FG);
+			g.fill(sx1 - 2, hy, sx1 + 1, hy + 6, Theme.FG);
+		}
+		// Its times under it, over the hour labels.
+		Component sel = Component.literal(clock(r.from, false) + "–" + clock(r.to, false));
+		int sw = font.width(sel);
+		int lx = Math.max(n.x, Math.min(n.x + n.w - sw - 4, (sx0 + sx1) / 2 - sw / 2 - 2));
+		g.fill(lx, y1 + 1, lx + sw + 4, y1 + 12, Theme.MUTED_BG);
+		g.text(font, sel, lx + 2, y1 + 3, accent, false);
+		g.disableScissor();
+		if (overTrack && ranging == null) {
+			String at = clock(r.timeAt((mx - span[0]) / (double) Math.max(1, span[1] - span[0])), false);
+			String line = tip == null ? at : tip + (tipCount > 1 ? "  +" + (tipCount - 1) : "");
+			g.setTooltipForNextFrame(font, Component.literal(line), mx, my);
+		}
+	}
+
+	/** The timeline's node in the current layout, by id. */
+	private Node timelineNode(String id) {
+		for (Panel p : panels) {
+			Node n = byType(p.node(), "timeline", id);
+			if (n != null) return n;
+		}
+		return null;
+	}
+
+	private double timelineFraction(Node n, double mx) {
+		int[] s = timelineSpan(n);
+		return (mx - s[0]) / Math.max(1, s[1] - s[0]);
+	}
+
+	/** Self-test and the server: the picked stretch of a timeline, "from-to". */
+	String rangeText(String id) {
+		UiRange r = ranges.get(id);
+		return r == null ? null : r.text();
 	}
 
 	/** A checkbox (square, tick, text after) or a switch (text, then the iPhone-like switch at the right edge). */
@@ -1285,6 +1494,16 @@ public final class UiScreen extends Screen implements Fitting {
 	@Override
 	public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
 		UiField f = focused == null || wheel != null ? null : fields.get(focused);
+		if (f != null && !event.isEscape() && !suggestShown.isEmpty()) {
+			if (event.isUp() || event.isDown()) {
+				suggestPick = Math.floorMod(suggestPick + (event.isUp() ? -1 : 1), suggestShown.size());
+				return true;
+			}
+			if (event.isCycleFocus() || event.isConfirmation()) {
+				takeSuggest(suggestShown.get(Math.min(suggestPick, suggestShown.size() - 1)));
+				return true;
+			}
+		}
 		if (f != null && !event.isEscape()) {
 			int key = event.key();
 			boolean word = event.hasControlDown();
@@ -1410,8 +1629,9 @@ public final class UiScreen extends Screen implements Fitting {
 		msg.addProperty("window", id);
 		msg.addProperty("rev", rev);
 		msg.add("click", click);
-		if (!fields.isEmpty() || !sliders.isEmpty() || !checks.isEmpty()) {
+		if (!fields.isEmpty() || !sliders.isEmpty() || !checks.isEmpty() || !ranges.isEmpty()) {
 			JsonObject inputs = new JsonObject();
+			ranges.forEach((k, r) -> inputs.addProperty(k, r.text()));
 			fields.forEach((k, f) -> inputs.addProperty(k, f.text));
 			sliders.forEach((k, sl) -> inputs.addProperty(k, sl.text()));
 			checks.forEach((k, c) -> inputs.addProperty(k, c.text()));
@@ -1437,6 +1657,11 @@ public final class UiScreen extends Screen implements Fitting {
 		}
 		if (event.button() != com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT) {
 			return super.mouseClicked(event, doubleClick);
+		}
+		if (suggestBox != null && mx >= suggestBox[0] && mx < suggestBox[0] + suggestBox[2] && my >= suggestBox[1] && my < suggestBox[1] + suggestBox[3]) {
+			int i = (int) ((my - suggestBox[1] - 1) / SUGGEST_ROW);
+			if (i >= 0 && i < suggestShown.size()) takeSuggest(suggestShown.get(i));
+			return true;
 		}
 		if (fittingScene()) {
 			for (int i = 0; i < markers.size(); i++) {
@@ -1468,6 +1693,14 @@ public final class UiScreen extends Screen implements Fitting {
 			return true;
 		}
 		focused = null;
+		Node line = find(mx, my, n -> n.type.equals("timeline") && n.id != null && ranges.containsKey(n.id) && !n.flag("disabled")
+				&& my < n.y + UiTree.TIMELINE_TRACK);
+		if (line != null) {
+			ranging = line.id;
+			int[] s = timelineSpan(line);
+			ranges.get(line.id).press(timelineFraction(line, mx), 3.0 / Math.max(1, s[1] - s[0]));
+			return true;
+		}
 		Node slider = find(mx, my, n -> n.type.equals("slider") && n.id != null && sliders.containsKey(n.id) && !n.flag("disabled"));
 		if (slider != null) {
 			sliding = slider.id;
@@ -1495,6 +1728,12 @@ public final class UiScreen extends Screen implements Fitting {
 
 	@Override
 	public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+		if (ranging != null) {
+			Node n = timelineNode(ranging);
+			UiRange r = ranges.get(ranging);
+			if (n != null && r != null) r.drag(timelineFraction(n, event.x()));
+			return true;
+		}
 		if (sliding != null) {
 			Node n = sliderNode(sliding);
 			if (n != null) slideTo(n, event.x());
@@ -1533,6 +1772,21 @@ public final class UiScreen extends Screen implements Fitting {
 		}
 		dragging = false;
 		scrollDrag = null;
+		if (ranging != null) {
+			Node n = timelineNode(ranging);
+			UiRange r = ranges.get(ranging);
+			ranging = null;
+			if (r != null) {
+				r.release();
+				JsonObject change = n == null || n.flag("disabled") ? null : n.obj("change");
+				if (change != null && r.changed()) {
+					minecraft.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
+							net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK.value(), 1.6F, 0.2F));
+					send(change);
+				}
+			}
+			return true;
+		}
 		if (sliding != null) {
 			Node n = sliderNode(sliding);
 			UiSlider sl = sliders.get(sliding);

@@ -16,6 +16,9 @@ public final class UiTree {
 	public static final int LINE = 10;
 	public static final int BUTTON_H = 18;
 	public static final int INPUT_W = 100;
+	/** A timeline: the track, then a line of times under it. */
+	public static final int TIMELINE_H = 34;
+	public static final int TIMELINE_TRACK = 22;
 	/** Checkbox square; a switch's track (node "check"). */
 	public static final int BOX = 10;
 	public static final int SWITCH_W = 22;
@@ -111,7 +114,7 @@ public final class UiTree {
 		/** Takes the width of its column (else its own width). */
 		boolean fills() {
 			return switch (type) {
-				case "col", "card", "row", "tabs", "divider", "text", "model", "explainer", "input", "slider", "check" -> true;
+				case "col", "card", "row", "tabs", "divider", "text", "model", "explainer", "input", "slider", "check", "timeline" -> true;
 				default -> false;
 			};
 		}
@@ -141,7 +144,7 @@ public final class UiTree {
 			case "item" -> 16;
 			case "swatch" -> 12;
 			case "model" -> 32;
-			case "input", "slider" -> INPUT_W;
+			case "input", "slider", "timeline" -> INPUT_W;
 			case "check" -> measure.width(n.str("text", ""), false) + ("switch".equals(n.str("style")) ? SWITCH_W + 8 : BOX + 5);
 			case "image", "space", "divider", "tabs", "explainer" -> 0;
 			case "grid" -> gridWidth(n);
@@ -194,6 +197,7 @@ public final class UiTree {
 			}
 			case "button" -> n.str("style", "primary").equals("link") ? LINE + 2 : BUTTON_H;
 			case "slider" -> BUTTON_H;
+			case "timeline" -> TIMELINE_H;
 			case "check" -> "switch".equals(n.str("style")) ? SWITCH_H : BOX + 2;
 			case "input" -> n.num("rows", 1) > 1 ? Math.min(20, n.num("rows", 1)) * LINE + 7 : BUTTON_H;
 			case "item" -> 16;
