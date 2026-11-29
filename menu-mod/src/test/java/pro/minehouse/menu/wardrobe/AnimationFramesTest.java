@@ -25,21 +25,46 @@ class AnimationFramesTest {
 	}
 
 	@Test
-	void reactiveBeltNeverPredictsTheNextFrameOfAHeldOrInterruptedClip() {
+	void reactiveBeltNeverPredictsTheNextFrameOfAHeldOrInterruptedClip() throws InterruptedException {
 		receive(new AnimationFrames(WEARER, Frame.NONE, Frame.NONE, new Frame("spider_legs", 11)));
 		assertEquals(CosmeticMotion.Pick.of(11), pick(BELT));
 		receive(new AnimationFrames(WEARER, Frame.NONE, Frame.NONE, new Frame("spider_legs", 0)));
+		var blend = pick(BELT);
+		// Drawn from the previous confirmed frame towards the newest, never past it.
+		assertEquals(11, blend.a());
+		assertEquals(0, blend.b());
+		assertTrue(blend.t() < 1f);
+		Thread.sleep(120); // longer than the longest blend (two 20 fps periods)
 		assertEquals(CosmeticMotion.Pick.of(0), pick(BELT));
+	}
+
+	@Test
+	void serverFramesBlendOneFrameBehindWithoutJumps() throws InterruptedException {
+		receive(new AnimationFrames(WEARER, Frame.NONE, new Frame("iskrik", 10), Frame.NONE));
+		pick(ISKRIK);
+		Thread.sleep(50);
+		receive(new AnimationFrames(WEARER, Frame.NONE, new Frame("iskrik", 11), Frame.NONE));
+		var first = pick(ISKRIK);
+		assertEquals(new CosmeticMotion.Pick(10, 11, first.t()), first);
+		Thread.sleep(25);
+		var later = pick(ISKRIK);
+		assertTrue(later.t() > first.t(), "the blend advances between packets");
+		Thread.sleep(80);
+		receive(new AnimationFrames(WEARER, Frame.NONE, new Frame("iskrik", 12), Frame.NONE));
+		var next = pick(ISKRIK);
+		// The next blend starts where the last one ended: frame 11.
+		assertEquals(11, next.a());
+		assertEquals(12, next.b());
 	}
 
 	@Test
 	void receivedKaratFrameDeterminesTheOwnersMountAtEachHandoff() {
 		for (int frame : new int[] {286, 287, 651, 652, 975, 976, 1370, 1371, 1377, 0}) {
 			receive(new AnimationFrames(WEARER, new Frame("karat", frame), Frame.NONE, Frame.NONE));
-			var owner = pick(KARAT);
-			assertEquals(frame, owner.a());
-			assertEquals(frame, owner.b());
-			assertEquals(KaratMount.onShoulder("karat", frame), KaratMount.onShoulder("karat", owner.b()));
+			var owner = pick(KARAT).forMount("karat");
+			// Never blended across the perch change, and never ahead of the received frame.
+			assertEquals(KaratMount.onShoulder("karat", owner.a()), KaratMount.onShoulder("karat", owner.b()));
+			assertTrue(owner.b() == frame || owner.a() == owner.b());
 		}
 	}
 

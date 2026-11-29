@@ -75,7 +75,9 @@ public final class CosmeticMotion {
 		var pose = WardrobeNet.luma;
 		if (item == null || !item.crownLuma() || pose == null || pose.entityId() != entity) return null;
 		int frame = fitting && pose.fitting() >= 0 ? pose.fitting() : pose.worn();
-		return frame < 0 ? (fitting ? null : HIDDEN) : Pick.of(frame);
+		if (frame < 0) return fitting ? null : HIDDEN;
+		// Server-picked frames, blended one frame behind like the other worn slots.
+		return FrameBlend.behind("luma/" + entity + (fitting ? "/fitting" : ""), frame, item.fps());
 	}
 
 	static Pick worn(int entity, WardrobeNet.Item item, boolean fitting) {
@@ -100,8 +102,9 @@ public final class CosmeticMotion {
 			case "belt" -> snapshot.belt();
 			default -> AnimationFrames.Frame.NONE;
 		};
+		// Blend between the server's confirmed frames, one frame behind, never ahead of them.
 		return frame.index() < 0 || !frame.cosmetic().equals(id) ? HIDDEN
-				: Pick.of(frame.index());
+				: FrameBlend.behind("self/" + entity + "/" + item.slot() + "/" + id, frame.index(), item.fps());
 	}
 
 	/** Every client tick. */

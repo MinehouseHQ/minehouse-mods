@@ -148,17 +148,58 @@ public final class FrameBlend {
 
 	// ------------------------------------------------------------------ pets
 
-	/** A pet's last two frames from the server, when the newer one came and how long the one before it lasted. */
+	/** The last two frames the server confirmed for one cosmetic, when the newer one came and how long the one before it lasted. */
 	private record Trail(int from, int to, long at, long gap) {
 	}
 
-	private static final Map<Integer, Trail> trails = new HashMap<>();
+	private static final Map<String, Trail> trails = new HashMap<>();
+
+	/**
+	 * Where a server-driven cosmetic is drawn: one frame behind, from the frame before the newest to
+	 * the newest, over the time the server took between them. Nothing is predicted: {@code b} is
+	 * always the newest confirmed frame, and a held frame stays held (t reaches 1). A clip change
+	 * blends smoothly when the poses have matching topology.
+	 */
+	static CosmeticMotion.Pick behind(String key, int frame, int fps) {
+		long now = System.currentTimeMillis();
+		long period = 1000L / Math.max(1, fps);
+		Trail trail = trails.get(key);
+		if (trail == null) {
+			if (trails.size() > 512) {
+				trails.clear();
+			}
+			trail = new Trail(frame, frame, now, period);
+			trails.put(key, trail);
+		} else if (trail.to() != frame) {
+			// Measure the server's pace, but don't let a stall or a burst of packets stretch the blend.
+			long gap = Math.clamp(now - trail.at(), period / 2, period * 2);
+			trail = new Trail(trail.to(), frame, now, gap);
+			trails.put(key, trail);
+		}
+		float t = (now - trail.at()) / (float) trail.gap();
+		// Arrived (or held): exactly the newest frame, so a Karat perch change lands on its new mount.
+		if (trail.from() == trail.to() || t >= 1f) {
+			return CosmeticMotion.Pick.of(trail.to());
+		}
+		return new CosmeticMotion.Pick(trail.from(), trail.to(), t);
+	}
+
+	/** Another player's cosmetic from its received stack, blended between the frames the server sent. */
+	static void observed(ItemStackRenderState out, int entity, ItemStack stack) {
+		Identifier model = stack.get(DataComponents.ITEM_MODEL);
+		int frame = frame(stack);
+		if (model == null || frame < 0) {
+			resolve(out, stack, null);
+			return;
+		}
+		WardrobeNet.State st = WardrobeNet.state;
+		WardrobeNet.Item item = st == null ? null : st.item(model.getPath());
+		resolve(out, stack, behind("seen/" + entity + "/" + model, frame, item == null ? 20 : item.fps()));
+	}
 
 	/**
 	 * A pet (Shorokh and the like) walks, runs, sniffs and greets in clips the server picks from its
-	 * own state, at 10 or 12.5 frames a second. Instead of guessing the next frame, this draws the pose
-	 * one frame behind: from the frame before the newest to the newest, over the time the server took
-	 * between them. A change of clip blends smoothly when the poses have matching topology.
+	 * own state, at 10 or 12.5 frames a second, drawn one frame behind (see {@link #behind}).
 	 */
 	public static void pet(Display.ItemDisplay display, ItemStackRenderState out) {
 		Display.ItemDisplay.ItemRenderState item = display.itemRenderState();
@@ -167,38 +208,15 @@ public final class FrameBlend {
 		}
 		ItemStack stack = item.itemStack();
 		Identifier model = stack.get(DataComponents.ITEM_MODEL);
-		CustomModelData cmd = stack.get(DataComponents.CUSTOM_MODEL_DATA);
 		WardrobeNet.State st = WardrobeNet.state;
-		if (model == null || !WardrobeNet.NS.equals(model.getNamespace()) || cmd == null || st == null) {
+		if (model == null || !WardrobeNet.NS.equals(model.getNamespace()) || st == null) {
 			return;
 		}
 		WardrobeNet.Item pet = st.item(model.getPath());
-		String f = cmd.getString(0);
-		if (pet == null || !"pet".equals(pet.slot()) || f == null || !f.startsWith("f")) {
+		int frame = frame(stack);
+		if (pet == null || !"pet".equals(pet.slot()) || frame < 0) {
 			return;
 		}
-		int frame;
-		try {
-			frame = Integer.parseInt(f.substring(1));
-		} catch (NumberFormatException e) {
-			return;
-		}
-		long now = System.currentTimeMillis();
-		long period = 1000L / Math.max(1, pet.fps());
-		Trail trail = trails.get(display.getId());
-		if (trail == null) {
-			if (trails.size() > 256) {
-				trails.clear();
-			}
-			trail = new Trail(frame, frame, now, period);
-			trails.put(display.getId(), trail);
-		} else if (trail.to() != frame) {
-			// Measure the server's pace, but don't let a stall or a burst of packets stretch the blend.
-			long gap = Math.clamp(now - trail.at(), period / 2, period * 2);
-			trail = new Trail(trail.to(), frame, now, gap);
-			trails.put(display.getId(), trail);
-		}
-		float t = Math.min(1f, (now - trail.at()) / (float) trail.gap());
-		resolve(out, stack, new CosmeticMotion.Pick(trail.from(), trail.to(), t), item.itemTransform());
+		resolve(out, stack, behind("pet/" + display.getId(), frame, pet.fps()), item.itemTransform());
 	}
 }

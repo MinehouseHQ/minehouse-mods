@@ -35,7 +35,6 @@ import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Pose;
-import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomModelData;
 
@@ -152,8 +151,9 @@ public final class WardrobeSelf {
 			return;
 		}
 		if (avatar != mc.player) {
+			int observed = avatar.getId();
 			extractObserved(avatar.getItemBySlot(EquipmentSlot.HEAD), avatar.getPassengers(), state, avatar.level().getGameTime(),
-					(out, stack) -> mc.getItemModelResolver().updateForTopItem(out, stack, ItemDisplayContext.HEAD, mc.level, null, 0),
+					(out, stack) -> FrameBlend.observed(out, observed, stack),
 					id -> ElementalLimbLayer.bake(mc, id));
 			return;
 		}
@@ -270,7 +270,10 @@ public final class WardrobeSelf {
 		return models;
 	}
 
-	/** Resolve the received stack as-is: a server may hold a frame or jump to another clip. */
+	/**
+	 * Draw the received stacks: a server may hold a frame or jump to another clip, so {@code bake}
+	 * only blends between frames it has already sent (see FrameBlend.observed).
+	 */
 	static void extractObserved(ItemStack head, List<Entity> passengers, AvatarRenderState state, long gameTime,
 			BiConsumer<ItemStackRenderState, ItemStack> bake, Function<Identifier, ItemStackRenderState> bakeLimb) {
 		// Vanilla already resolved the received HEAD stack. Only migrate old-server shoulder poses.
@@ -279,6 +282,9 @@ public final class WardrobeSelf {
 		if (cosmeticHead && KaratMount.onShoulder(headModel.getPath(), FrameBlend.frame(head))) {
 			setShoulder(state, out -> bake.accept(out, head));
 			state.headItem.clear();
+		} else if (cosmeticHead) {
+			// Vanilla drew the received frame as a step; redraw it between the last two.
+			bake.accept(state.headItem, head);
 		}
 		for (Entity passenger : passengers) {
 			if (!(passenger instanceof Display.ItemDisplay display) || !(display.getVehicle() instanceof Avatar)) continue;
