@@ -610,7 +610,7 @@ public final class WardrobeScreen extends Screen implements WardrobeNet.FittingV
 		return rows > 2 && height > 260 ? TILE_H + GAP : 0;
 	}
 
-	/** Must match {@link #rightCard}: header, content, buttons, a rule, the balance. */
+	/** Must match {@link #rightCard}: header, content, buttons. */
 	private int rightHeight() {
 		WardrobeNet.Item item = selectedItem();
 		int content;
@@ -625,7 +625,7 @@ public final class WardrobeScreen extends Screen implements WardrobeNet.FittingV
 		return PAD + 16 + content + 6 + 18 + BALANCE_H + PAD - 2;
 	}
 
-	private static final int BALANCE_H = 6 + 5 + 12;
+	private static final int BALANCE_H = 0;
 
 	// ------------------------------------------------------------------ drawing
 
@@ -961,22 +961,8 @@ public final class WardrobeScreen extends Screen implements WardrobeNet.FittingV
 		card(g, off, offOn && off.over(mouseX, mouseY) ? HOVER_BG : 0x00000000, BORDER);
 		centered(g, txt(Tr.s("Снять всё", "Take all off")), (off.x0 + off.x1) / 2, off.y0 + 5, offOn ? FG : DISABLED);
 
-		// The balance, under a rule.
-		g.fill(right.x0 + 1, buttonsY + 24, right.x1 - 1, buttonsY + 25, BORDER);
-		int by = buttonsY + 29;
-		Component balance = bold(String.valueOf(state.coins()));
-		text(g, balance, x, by + 2, FG);
-		coin(g, x + font.width(balance) + COIN_GAP, by + 1);
-		Component top = txt(Tr.s("Пополнить", "Top up"));
-		int tw = font.width(top);
-		boolean topHover = topUpButton().over(mouseX, mouseY);
-		text(g, top, right.x1 - PAD - tw, by + 2, topHover ? FG : ACCENT);
-	}
-
-	private Box topUpButton() {
-		int by = buttonsY + 29;
-		int tw = font.width(txt(Tr.s("Пополнить", "Top up")));
-		return new Box(right.x1 - PAD - tw - 2, by - 2, right.x1 - PAD + 2, by + 12);
+		// No balance or top-up here (since 1.69.0): the wardrobe shows only what the player owns,
+		// buying is in the item shop.
 	}
 
 	/** The hints along the bottom, like keyboard shortcuts on the site. */
@@ -1121,11 +1107,6 @@ public final class WardrobeScreen extends Screen implements WardrobeNet.FittingV
 				if (state.multiWear()) WardrobeNet.send("off_all", null, null);
 				else for (String slot : state.wornSlots()) WardrobeNet.send("remove", "slot", slot);
 				selection.pick(state, null, false);
-				return true;
-			}
-			if (topUpButton().over(mx, my)) {
-				confirmingStoreLink = true; // this screen is restored after the link confirmation
-				minecraft.gui.setScreen(new StoreLink(this, URI.create(state.store())));
 				return true;
 			}
 			return true;
