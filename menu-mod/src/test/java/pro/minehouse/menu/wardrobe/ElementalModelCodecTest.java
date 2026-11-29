@@ -65,6 +65,29 @@ class ElementalModelCodecTest {
         }
     }
 
+    @Test
+    void firstPersonEmberInheritsEveryArmPoseButUsesItsOwnAtlas() throws Exception {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        ItemModels.bootstrap();
+        var ops = new PlaceholderLookupProvider(ClientRegistryLayer.createRegistryAccess().compositeAccess())
+                .createSerializationContext(JsonOps.INSTANCE);
+        for (String arm : List.of("right_arm", "left_arm", "right_arm_wide", "left_arm_wide")) {
+            for (int frame = 0; frame < 288; frame++) {
+                String key = "elemental/ember/first_person/" + arm + "/f" + frame;
+                try (var item = resource("items/" + key + ".json"); var mesh = resource("models/" + key + ".json")) {
+                    var selector = StrictJsonParser.parse(item);
+                    assertNotNull(ClientItem.CODEC.parse(ops, selector).getOrThrow(), key);
+                    assertEquals("minehouse-menu:" + key, selector.getAsJsonObject().getAsJsonObject("model").get("model").getAsString());
+                    var model = StrictJsonParser.parse(mesh).getAsJsonObject();
+                    assertEquals("minehouse-menu:elemental/ember/" + arm + "/f" + frame, model.get("parent").getAsString());
+                    assertEquals("minehouse-menu:item/elemental/ember_first_person", model.getAsJsonObject("textures").get("0").getAsString());
+                }
+            }
+        }
+        assertNotNull(getClass().getResource("/assets/minehouse-menu/textures/item/elemental/ember_first_person.png"));
+    }
+
     private static InputStreamReader resource(String path) {
         var stream = ElementalModelCodecTest.class.getResourceAsStream("/assets/minehouse-menu/" + path);
         assertNotNull(stream, path);

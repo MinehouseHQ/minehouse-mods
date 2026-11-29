@@ -64,7 +64,7 @@ def limb_project(source, name, wide=False):
     return model
 
 
-def frame_models(model, pivot, where, root, texture, once):
+def frame_models(model, pivot, where, root, texture, once, first_person_texture=None):
     p = Project(model)
     # Java FIXED centers the item. Item-space +Y up, native ModelPart local +Y down.
     p.shift = [8-a for a in pivot]
@@ -96,9 +96,17 @@ def frame_models(model, pivot, where, root, texture, once):
         else:
             write_json(root / f'items/{key}.json', {'model':{'type':'minecraft:empty'}})
         write_json(root / f'models/{key}.json', {'ambientocclusion':False,'gui_light':'front','textures':{'0':texture, 'particle':'#0'},'elements':ready})
+        if first_person_texture:
+            variant = f'elemental/ember/first_person/{where.split("/", 1)[1]}/f{i}'
+            item = {'type':'minecraft:model','model':f'{NS}:{variant}'} if ready else {'type':'minecraft:empty'}
+            write_json(root / f'items/{variant}.json', {'model':item})
+            write_json(root / f'models/{variant}.json', {'parent':f'{NS}:{key}', 'textures':{'0':first_person_texture}})
 
 
 def bake(models, root):
+    # Only the camera's Ember arms use the wider cutout pattern. Their child
+    # models inherit the world poses, relief, timing and UVs without rebaking.
+    emit(root / 'textures/item/elemental/ember_first_person.png', (models / 'ember_first_person.png').read_bytes())
     for kind in KINDS:
         base = json.loads((models / f'{kind}.bbmodel').read_bytes())
         project = Project(base)
@@ -106,8 +114,10 @@ def bake(models, root):
         emit(root / f'textures/item/elemental/{kind}.png', next(iter(project.pngs.values())))
         texture = f'{NS}:item/elemental/{kind}'
         for name,pivot in PIVOTS.items():
-            for wide in ((False,True) if name.endswith('_arm') else (False,)):
-                frame_models(limb_project(base,name,wide),pivot,f'{kind}/{name}'+('_wide' if wide else ''),root,texture,False)
+            is_arm = name.endswith('_arm')
+            first_person = f'{NS}:item/elemental/ember_first_person' if is_arm and kind == 'ember' else None
+            for wide in ((False,True) if is_arm else (False,)):
+                frame_models(limb_project(base,name,wide),pivot,f'{kind}/{name}'+('_wide' if wide else ''),root,texture,False,first_person)
         step = json.loads((models / f'step_{kind}.bbmodel').read_bytes())
         p = Project(step)
         assert len(p.pngs)==1

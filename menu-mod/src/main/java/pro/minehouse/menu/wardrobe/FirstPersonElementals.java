@@ -50,7 +50,8 @@ public final class FirstPersonElementals {
 	static Identifier modelId(String kind, HumanoidArm arm, PlayerModelType width, long gameTick, float partial) {
 		String part = arm == HumanoidArm.RIGHT ? "right_arm" : "left_arm";
 		String suffix = width == PlayerModelType.WIDE ? "_wide" : "";
-		return Identifier.fromNamespaceAndPath("minehouse-menu", "elemental/" + kind + "/" + part + suffix + "/f" + ElementalLimbLayer.renderFrame(kind, gameTick, partial));
+		String variant = "ember".equals(kind) ? "ember/first_person" : kind;
+		return Identifier.fromNamespaceAndPath("minehouse-menu", "elemental/" + variant + "/" + part + suffix + "/f" + ElementalLimbLayer.renderFrame(kind, gameTick, partial));
 	}
 
 	/** Overlay only on the vanilla empty hand. Check both snapshots to cover the swap animation. */

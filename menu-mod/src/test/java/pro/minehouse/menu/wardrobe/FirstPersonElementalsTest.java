@@ -40,7 +40,8 @@ class FirstPersonElementalsTest {
 			assertEquals(2, ElementalLimbLayer.renderFrame(kind, 96, .8f));
 			assertEquals(287, ElementalLimbLayer.renderFrame(kind, 95, .999f));
 			assertEquals(287, ElementalLimbLayer.renderFrame(kind, -1, 1f));
-			assertEquals("minehouse-menu:elemental/" + kind + "/left_arm_wide/f287",
+			String path = kind.equals("ember") ? "ember/first_person" : "rime";
+			assertEquals("minehouse-menu:elemental/" + path + "/left_arm_wide/f287",
 					FirstPersonElementals.modelId(kind, HumanoidArm.LEFT, PlayerModelType.WIDE, 95, .8f).toString());
 		}
 	}
@@ -54,8 +55,10 @@ class FirstPersonElementalsTest {
 
 	@Test
 	void framesLoopEvery96GameTicksAndSelectThePhysicalArmAndWidth() {
-		assertEquals("minehouse-menu:elemental/ember/right_arm/f0",
+		assertEquals("minehouse-menu:elemental/ember/first_person/right_arm/f0",
 				FirstPersonElementals.modelId("ember", HumanoidArm.RIGHT, PlayerModelType.SLIM, 0).toString());
+		assertEquals("minehouse-menu:elemental/ember/right_arm/f0",
+				ElementalLimbLayer.Limb.RIGHT_ARM.itemId("ember", true, 0).toString());
 		assertEquals("minehouse-menu:elemental/rime/left_arm_wide/f285",
 				FirstPersonElementals.modelId("rime", HumanoidArm.LEFT, PlayerModelType.WIDE, 95).toString());
 		assertEquals("minehouse-menu:elemental/end/left_arm/f0",
