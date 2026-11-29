@@ -31,10 +31,12 @@ public final class Wardrobe {
 	public static void init() {
 		WardrobeNet.init();
 		pro.minehouse.menu.ui.UiNet.init();
+		pro.minehouse.menu.ui.InteractKey.init();
 		pro.minehouse.menu.poker.PokerNet.init();
 		WardrobeSelf.init();
 		ClientLifecycleEvents.CLIENT_STARTED.register(client -> PunchyHandCompat.init());
 		PetPat.init();
+		PetCarry.init();
 		WardrobeRoute.init();
 		ElementalTrailRenderer.init();
 		PictureInPictureRendererRegistry.register(context -> new WardrobePreview());

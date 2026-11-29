@@ -21,8 +21,8 @@ import net.minecraft.client.resources.DefaultPlayerSkin;
 import pro.minehouse.menu.ui.UiTree.Theme;
 
 /**
- * The player wheel of a server window with scene "wheel": tiles in a ring round the other player's
- * face, in the style of the windows. The tile is picked by the direction of the mouse from the
+ * The interaction wheel of a server window with scene "wheel": tiles in a ring round the other player's
+ * face (or a pet's icon), in the style of the windows. The tile is picked by the direction of the mouse from the
  * middle (the cursor starts there), so it doesn't have to be on the tile itself.
  */
 final class UiWheel {
@@ -37,6 +37,8 @@ final class UiWheel {
 	}
 
 	final UUID face;
+	/** The middle without a face: an item (a pet), or null. */
+	final String item, model;
 	final String name;
 	final List<Slot> slots = new ArrayList<>();
 
@@ -48,6 +50,8 @@ final class UiWheel {
 			// No face: just the name.
 		}
 		face = uuid;
+		item = face == null ? UiTree.str(json, "item", null) : null;
+		model = UiTree.str(json, "model", null);
 		name = UiTree.str(json, "name", "");
 		if (json.has("slots") && json.get("slots").isJsonArray()) {
 			for (JsonElement e : json.getAsJsonArray("slots")) {
@@ -118,7 +122,17 @@ final class UiWheel {
 		int c = CENTER / 2;
 		UiScreen.card(g, -c, -c, c, c, 0xF209090B, Theme.BORDER);
 		PlayerSkin skin = skin();
-		if (skin != null) PlayerFaceExtractor.extractRenderState(g, skin, -12, -12, 24);
+		if (skin != null) {
+			PlayerFaceExtractor.extractRenderState(g, skin, -12, -12, 24);
+		} else {
+			var center = screen.wheelCenterItem(this);
+			if (center != null) {
+				pose.pushMatrix();
+				pose.scale(1.5F, 1.5F);
+				g.item(center, -8, -8);
+				pose.popMatrix();
+			}
+		}
 		pose.popMatrix();
 
 		// Under the wheel: the name, or what the hovered tile does.

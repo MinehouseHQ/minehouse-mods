@@ -130,6 +130,8 @@ public final class UiScreen extends Screen implements Fitting {
 	private final long openedAt = System.currentTimeMillis();
 	/** The right button went down while this screen was up, or was already held when it opened (Shift + right click). */
 	private boolean rightHeld = true;
+	/** The wheel's own key (when it isn't the right button) is held; it opened the wheel, so it starts held. */
+	private boolean keyHeld = InteractKey.custom();
 	private boolean wheelChosen;
 	/** Shift closes the wheel only once it was up: it is often still held from Shift + right click. */
 	private boolean shiftArmed;
@@ -194,7 +196,10 @@ public final class UiScreen extends Screen implements Fitting {
 		linkTo = link == null ? null : UiTree.str(link, "to", null);
 		for (JsonElement e : array(json, "hints")) {
 			if (e.isJsonArray() && e.getAsJsonArray().size() >= 2) {
-				hints.add(new String[] {e.getAsJsonArray().get(0).getAsString(), e.getAsJsonArray().get(1).getAsString()});
+				String hintKey = e.getAsJsonArray().get(0).getAsString();
+				// The server doesn't know which key the player gave the wheel: we do.
+				if ("@interact".equals(hintKey)) hintKey = InteractKey.name();
+				hints.add(new String[] {hintKey, e.getAsJsonArray().get(1).getAsString()});
 			}
 		}
 		readFields();
@@ -1615,6 +1620,11 @@ public final class UiScreen extends Screen implements Fitting {
 		return item(slot.item(), slot.model());
 	}
 
+	/** The wheel's middle when it has no face (a pet), or null. */
+	ItemStack wheelCenterItem(UiWheel wheel) {
+		return wheel.item == null ? null : item(wheel.item, wheel.model);
+	}
+
 	/**
 	 * Since 26.x the game reads the keyboard through SDL, and SDL sends typed characters only while
 	 * text input is on (SDL_StartTextInput): vanilla EditBox turns it on when it gets focus. Our fields
@@ -1704,6 +1714,11 @@ public final class UiScreen extends Screen implements Fitting {
 		}
 		if (wheel != null) {
 			int key = event.key();
+			// The wheel's own key, if it has one: held and let go like the right button.
+			if (InteractKey.matches(event)) {
+				keyHeld = true;
+				return true;
+			}
 			if (key >= com.mojang.blaze3d.platform.InputConstants.KEY_1 && key <= com.mojang.blaze3d.platform.InputConstants.KEY_9) {
 				return chooseWheel(key - com.mojang.blaze3d.platform.InputConstants.KEY_1) || true;
 			}
@@ -1892,6 +1907,10 @@ public final class UiScreen extends Screen implements Fitting {
 				rightHeld = true;
 				return true;
 			}
+			if (InteractKey.matchesMouse(event) && event.button() != com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT) {
+				keyHeld = true;
+				return true;
+			}
 			if (event.button() == com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT) {
 				int[] c = wheelCenter();
 				chooseWheel(wheel.pick(c[0], c[1], mx, my));
@@ -2018,7 +2037,32 @@ public final class UiScreen extends Screen implements Fitting {
 	}
 
 	@Override
+	public boolean keyReleased(net.minecraft.client.input.KeyEvent event) {
+		if (wheel != null && InteractKey.matches(event) && keyHeld) {
+			keyHeld = false;
+			releaseWheelKey();
+			return true;
+		}
+		return super.keyReleased(event);
+	}
+
+	/** The wheel key was let go: pick the tile it points at, unless it is the press that opened the wheel. */
+	private void releaseWheelKey() {
+		if (System.currentTimeMillis() - openedAt <= 250) return;
+		Minecraft mc = Minecraft.getInstance();
+		double mx = mc.mouseHandler.xpos() * width / mc.getWindow().getScreenWidth();
+		double my = mc.mouseHandler.ypos() * height / mc.getWindow().getScreenHeight();
+		int[] c = wheelCenter();
+		chooseWheel(wheel.pick(c[0], c[1], mx, my));
+	}
+
+	@Override
 	public boolean mouseReleased(MouseButtonEvent event) {
+		if (wheel != null && keyHeld && InteractKey.matchesMouse(event)) {
+			keyHeld = false;
+			releaseWheelKey();
+			return true;
+		}
 		// Hold the right button, point, let go. The click that opened the wheel lets go at once: that keeps it open.
 		if (wheel != null && event.button() == com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT && rightHeld) {
 			rightHeld = false;

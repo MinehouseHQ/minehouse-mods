@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import pro.minehouse.menu.wardrobe.PetPat;
+import pro.minehouse.menu.wardrobe.PetCarry;
 import pro.minehouse.menu.wardrobe.WardrobeSelf;
 
 /**
@@ -27,5 +28,6 @@ abstract class PlayerModelMixin {
 	@Inject(method = "setupAnim(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;)V", at = @At("TAIL"))
 	private void minehouse$petPat(AvatarRenderState state, CallbackInfo ci) {
 		PetPat.pose(state, (PlayerModel) (Object) this);
+		PetCarry.pose(state, (PlayerModel) (Object) this);
 	}
 }
