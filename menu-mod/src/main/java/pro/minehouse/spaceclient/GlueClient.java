@@ -61,14 +61,21 @@ public final class GlueClient {
 				&& (mc.player.getMainHandItem().is(Items.SLIME_BALL) || mc.player.getOffhandItem().is(Items.SLIME_BALL));
 	}
 
+	/** The box a click on {@code pos} takes the glue off: the smallest one holding it (the same as the server's Glue.removeAt). */
 	private static int boxAt(BlockPos pos) {
+		int best = -1;
+		long bestVolume = Long.MAX_VALUE;
 		for (int i = 0; i + 5 < boxes.length; i += 6) {
 			if (pos.getX() >= boxes[i] && pos.getY() >= boxes[i + 1] && pos.getZ() >= boxes[i + 2] && pos.getX() <= boxes[i + 3]
 					&& pos.getY() <= boxes[i + 4] && pos.getZ() <= boxes[i + 5]) {
-				return i;
+				long volume = (long) (boxes[i + 3] - boxes[i] + 1) * (boxes[i + 4] - boxes[i + 1] + 1) * (boxes[i + 5] - boxes[i + 2] + 1);
+				if (volume < bestVolume) {
+					best = i;
+					bestVolume = volume;
+				}
 			}
 		}
-		return -1;
+		return best;
 	}
 
 	/**
