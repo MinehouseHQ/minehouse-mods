@@ -7,5 +7,9 @@
   "key.minehouse.ship_match": "Ship: match velocity (brake)",
   "key.minehouse.ship_roll": "Roll the ship with the mouse",
   "key.minehouse.wardrobe": "Wardrobe",
-  "key.category.minehouse.keys": "MineHouse"
+  "key.category.minehouse.keys": "MineHouse",
+  "key.category.minehouse-menu.voice": "MineHouse voice chat",
+  "key.minehouse.voice_settings": "Voice chat settings",
+  "key.minehouse.voice_mute": "Toggle microphone",
+  "key.minehouse.voice_talk": "Push to talk"
 }

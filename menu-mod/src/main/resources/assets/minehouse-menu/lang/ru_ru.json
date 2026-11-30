@@ -7,5 +7,9 @@
   "key.minehouse.ship_match": "Корабль: сравнять скорость (тормоз)",
   "key.minehouse.ship_roll": "Крен корабля мышкой",
   "key.minehouse.wardrobe": "Гардероб",
-  "key.category.minehouse.keys": "MineHouse"
+  "key.category.minehouse.keys": "MineHouse",
+  "key.category.minehouse-menu.voice": "Голосовой чат MineHouse",
+  "key.minehouse.voice_settings": "Настройки голосового чата",
+  "key.minehouse.voice_mute": "Выключить/включить микрофон",
+  "key.minehouse.voice_talk": "Говорить (рация)"
 }

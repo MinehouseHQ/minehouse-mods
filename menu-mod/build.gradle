@@ -101,6 +101,10 @@ dependencies {
 	implementation "org.jcodec:jcodec:0.2.5"
 	include "org.jcodec:jcodec:0.2.5"
 
+	// Pure-Java Opus (BSD-3-Clause) for the MineHouse voice chat, bundled: no native libraries.
+	implementation "io.github.jaredmdobson:concentus:1.0.2"
+	include "io.github.jaredmdobson:concentus:1.0.2"
+
 	testImplementation platform("org.junit:junit-bom:5.13.4")
 	testImplementation "org.junit.jupiter:junit-jupiter"
 	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
