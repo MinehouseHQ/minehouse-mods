@@ -11,6 +11,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
@@ -32,8 +33,13 @@ import net.minecraft.world.phys.Vec3;
  * blue at first, that comes up over the given time, holds through the change of world and then clears.
  */
 public final class LimboBeams {
-	/** Plain white, for the beam's quads under a shader pack (see {@link #submit}). */
-	private static final Identifier WHITE = Identifier.fromNamespaceAndPath("minehouse-rift", "textures/fx/white.png");
+	/**
+	 * The beam's colours under a shader pack, looked up by UV (see {@link #submit}): u is the alpha, v the tube
+	 * and how far it is whitened (tools/gen_beam_lut.py, from {@link #COLOUR}).
+	 */
+	private static final Identifier BEAM_LUT = Identifier.fromNamespaceAndPath("minehouse-rift", "textures/fx/beam_lut.png");
+	/** How the beam is drawn: no shader pack; a pack with an emissive program; a pack without one. */
+	private static final int PLAIN = 0, GLOW = 1, LIT = 2;
 	private static final float HEIGHT = 2400;
 		/** Not thinner than this many radians, however far. */
 	private static final float MIN_ANGLE = 0.09f;
@@ -135,13 +141,32 @@ public final class LimboBeams {
 				continue;
 			}
 			final State b = s;
-			// A shader pack draws debug quads with its plain program, lit by the lightmap they don't have:
-			// the beam came out dark grey, or not at all from afar. The same quads as "eyes" (the pack's
-			// emissive program, gbuffers_spidereyes: blended the same, no depth written) glow as they should.
-			boolean pack = ShaderPacks.inUse();
-			ctx.submitNodeCollector().submitCustomGeometry(pose, pack ? RenderTypes.eyes(WHITE) : RenderTypes.debugQuads(),
-					(p, vc) -> draw(p, vc, b, cam, time, reach, pack));
+			// A shader pack draws debug quads with its plain program, lit by the lightmap they don't have: the
+			// beam came out dark grey, or not at all from afar. Under a pack the same quads go as "eyes", the
+			// pack's emissive program (gbuffers_spidereyes: blended the same, no depth written), coloured by
+			// BEAM_LUT, since some packs (MakeUp) take an eye's colour from its texture only. A pack with no
+			// such program (Sildur's) draws eyes with its deferred one, where quads without depth are taken
+			// for sky and wiped: there they go as a translucent emissive entity, which writes depth.
+			int mode = beamMode();
+			RenderType type = mode == PLAIN ? RenderTypes.debugQuads()
+					: mode == GLOW ? RenderTypes.eyes(BEAM_LUT) : RenderTypes.entityTranslucentEmissive(BEAM_LUT);
+			ctx.submitNodeCollector().submitCustomGeometry(pose, type, (p, vc) -> draw(p, vc, b, cam, time, reach, mode));
 		}
+	}
+
+	private static int beamMode() {
+		String forced = System.getProperty("minehouse.beam.mode");
+		if (forced != null) {
+			return switch (forced) {
+				case "glow" -> GLOW;
+				case "lit" -> LIT;
+				default -> PLAIN;
+			};
+		}
+		if (!ShaderPacks.inUse()) {
+			return PLAIN;
+		}
+		return ShaderPacks.hasProgram("gbuffers_spidereyes") != Boolean.FALSE ? GLOW : LIT;
 	}
 
 	private static float ease(float x) {
@@ -149,6 +174,8 @@ public final class LimboBeams {
 		return x * x * (3 - 2 * x);
 	}
 
+	/** Floats per point of a ring: x, y, z, r, g, b, a, u, v. */
+	private static final int ROW = 9;
 	/** Points round each tube. */
 	private static final int AROUND = 28;
 	private static final float[] COS = new float[AROUND + 1], SIN = new float[AROUND + 1];
@@ -191,7 +218,7 @@ public final class LimboBeams {
 	 * Light runs up the body, two strands wind round it, the haze breathes, as in mhBeam. The tubes write no depth
 	 * (debug quads), so the inner ones show through the outer.
 	 */
-	private static void draw(PoseStack.Pose p, VertexConsumer vc, State s, Vec3 cam, float time, float reach, boolean pack) {
+	private static void draw(PoseStack.Pose p, VertexConsumer vc, State s, Vec3 cam, float time, float reach, int mode) {
 		LimboPayloads.Beam b = s.beam;
 		double ax = b.x() - cam.x, az = b.z() - cam.z;
 		double hd = Math.max(1e-3, Math.sqrt(ax * ax + az * az));
@@ -202,7 +229,9 @@ public final class LimboBeams {
 		int n = AROUND + 1;
 		// far off it is only a few pixels across: the haze and the body carry it, so they glow harder
 		float far = ease((float) ((hd - 100) / 300));
-		for (int layer = 0; layer < RADIUS.length; layer++) {
+		for (int k = 0; k < RADIUS.length; k++) {
+			// Writing depth (LIT), the outer tubes would hide the inner ones: inside out then.
+			int layer = mode == LIT ? RADIUS.length - 1 - k : k;
 			float r = RADIUS[layer] * half;
 			// standing inside a tube, its walls would only fog the view: let it go as the eye comes in
 			float inside = ease((float) ((hd - r) / (r * 1.5)));
@@ -216,23 +245,23 @@ public final class LimboBeams {
 				double wx = half * (0.03 * Math.sin(up * 0.13 - time * 3.0) + 0.02 * Math.sin(up * 0.34 + time * 5.0));
 				double wz = half * (0.03 * Math.cos(up * 0.11 - time * 2.6) + 0.02 * Math.sin(up * 0.29 - time * 4.3));
 				float top = ease((1 - up / HEIGHT) / 0.06f);
-				float[] row = new float[n * 7];
+				float[] row = new float[n * ROW];
 				for (int c = 0; c < n; c++) {
 					double px = ax + wx + COS[c] * r, pz = az + wz + SIN[c] * r;
 					double h = Math.sqrt(px * px + pz * pz);
 					double l = Math.sqrt(h * h + y * y);
 					double facing = h < 1e-4 ? 1 : Math.abs(COS[c] * px + SIN[c] * pz) / h;
 					double through = facing / Math.max(h / Math.max(l, 1e-4), 0.35);
-					int o = c * 7;
+					int o = c * ROW;
 					put(row, o, px, y, pz, reach);
 					shade(row, o + 3, layer, c, up, through, time, pulse, far, g * top * inside);
 				}
 				if (prev != null) {
 					for (int c = 0; c + 1 < n; c++) {
-						vertex(p, vc, prev, c, pack);
-						vertex(p, vc, prev, c + 1, pack);
-						vertex(p, vc, row, c + 1, pack);
-						vertex(p, vc, row, c, pack);
+						vertex(p, vc, prev, c, mode);
+						vertex(p, vc, prev, c + 1, mode);
+						vertex(p, vc, row, c + 1, mode);
+						vertex(p, vc, row, c, mode);
 					}
 				}
 				prev = row;
@@ -265,6 +294,9 @@ public final class LimboBeams {
 		out[at + 1] = (float) (col[1] + (1 - col[1]) * white);
 		out[at + 2] = (float) (col[2] + (1 - col[2]) * white);
 		out[at + 3] = (float) Math.min(1, Math.max(0, a));
+		// the same in BEAM_LUT: u the alpha, v the tube's band of 16 rows and the whitening in it
+		out[at + 4] = (0.5f + out[at + 3] * 255f) / 256f;
+		out[at + 5] = (layer * 16 + 0.5f + (float) Math.min(1, Math.max(0, white)) * 15f) / (16f * COLOUR.length);
 	}
 
 	private static void put(float[] row, int at, double x, double y, double z, float reach) {
@@ -275,13 +307,15 @@ public final class LimboBeams {
 		row[at + 2] = (float) (z * k);
 	}
 
-	private static void vertex(PoseStack.Pose p, VertexConsumer vc, float[] row, int c, boolean pack) {
-		int o = c * 7;
-		vc.addVertex(p, row[o], row[o + 1], row[o + 2]).setColor(row[o + 3], row[o + 4], row[o + 5], row[o + 6]);
-		if (pack) {
-			// the entity format of "eyes": a white texture, full light, no hurt tint
-			vc.setUv(0.5f, 0.5f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(p, 0, 1, 0);
+	private static void vertex(PoseStack.Pose p, VertexConsumer vc, float[] row, int c, int mode) {
+		int o = c * ROW;
+		if (mode == PLAIN) {
+			vc.addVertex(p, row[o], row[o + 1], row[o + 2]).setColor(row[o + 3], row[o + 4], row[o + 5], row[o + 6]);
+			return;
 		}
+		// the entity format: colour from BEAM_LUT (the vertex stays white), full light, no hurt tint
+		vc.addVertex(p, row[o], row[o + 1], row[o + 2]).setColor(1f, 1f, 1f, 1f).setUv(row[o + 7], row[o + 8])
+				.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(p, 0, 1, 0);
 	}
 
 	/** The white-out over the whole screen, and under it the vision's steel-blue look. */
