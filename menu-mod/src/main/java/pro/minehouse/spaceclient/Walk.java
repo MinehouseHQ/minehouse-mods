@@ -195,6 +195,35 @@ public final class Walk {
 		e.resetFallDistance();
 	}
 
+	/** The flying player's last movement, as {@link #fly} left it (vanilla adds its own up and down in the world's y before travel). */
+	private static final java.util.Map<Player, Vec3> FLOWN = new java.util.WeakHashMap<>();
+
+	/**
+	 * Creative flight on a face (Timur 30.11: «полет в креативе по планете криво работает»): vanilla's, in the
+	 * face's frame. Jump and sneak go along the face's up, the drag is vanilla's (0.91 across, 0.6 up and down),
+	 * and landing on the face ends the flight as on the ground at home.
+	 */
+	public static void fly(Player p, Vec3 input, int f) {
+		Vec3 last = FLOWN.get(p);
+		Vec3 dm = toLocal(f, last != null ? last : p.getDeltaMovement());
+		float speed = p.getAbilities().getFlyingSpeed() * (p.isSprinting() ? 2 : 1);
+		int up = (jumping(p) ? 1 : 0) - (p.isShiftKeyDown() ? 1 : 0);
+		dm = dm.add(inputVector(input, speed, p.getYRot())).add(0, up * p.getAbilities().getFlyingSpeed() * 3.0, 0);
+		Vec3 from = p.position();
+		p.move(MoverType.SELF, fit(p, toWorld(f, dm), f, false));
+		Vec3 did = toLocal(f, p.position().subtract(from));
+		p.setOnGround(dm.y < 0 && did.y > dm.y + 1.0e-6);
+		Vec3 next = new Vec3(did.x * 0.91, did.y * 0.6, did.z * 0.91);
+		FLOWN.put(p, toWorld(f, next));
+		p.setDeltaMovement(toWorld(f, next));
+		p.resetFallDistance();
+	}
+
+	/** Forgets the flight once the player stops flying or leaves the faces. */
+	public static void landed(Player p) {
+		FLOWN.remove(p);
+	}
+
 	/** A jump off the face: vanilla's, along its up. */
 	public static void jump(LivingEntity e, int f, float power) {
 		Vec3 dm = toLocal(f, e.getDeltaMovement());

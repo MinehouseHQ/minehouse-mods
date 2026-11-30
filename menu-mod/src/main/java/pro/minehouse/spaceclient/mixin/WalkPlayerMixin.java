@@ -20,6 +20,19 @@ abstract class WalkPlayerMixin {
 		Walk.update((Player) (Object) this);
 	}
 
+	/** Creative flight on a face: all of it in the face's frame ({@link Walk#fly}); vanilla's world-y drag would pull it sideways. */
+	@Inject(method = "travel", at = @At("HEAD"), cancellable = true)
+	private void minehouseSpace$fly(Vec3 input, CallbackInfo ci) {
+		Player self = (Player) (Object) this;
+		int f = Walk.face(self);
+		if (f > 0 && self.getAbilities().flying && self.isLocalInstanceAuthoritative() && !self.isPassenger()) {
+			Walk.fly(self, input, f);
+			ci.cancel();
+		} else {
+			Walk.landed(self);
+		}
+	}
+
 	@Inject(method = "maybeBackOffFromEdge", at = @At("HEAD"), cancellable = true)
 	private void minehouseSpace$noEdge(Vec3 delta, MoverType type, CallbackInfoReturnable<Vec3> cir) {
 		if (Walk.turned((Player) (Object) this)) {

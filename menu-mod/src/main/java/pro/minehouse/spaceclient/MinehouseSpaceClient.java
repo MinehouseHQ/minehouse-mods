@@ -34,7 +34,7 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(ShipClient::tick);
 		LevelRenderEvents.COLLECT_SUBMITS.register(ShipClient::submit);
 		LevelRenderEvents.COLLECT_SUBMITS.register(SpaceSky::submit);
-		if ("walk".equals(System.getProperty("minehouse.selftest"))) {
+		if ("walk".equals(System.getProperty("minehouse.selftest")) || "fly".equals(System.getProperty("minehouse.selftest"))) {
 			walkDemo();
 		}
 		if ("ship".equals(System.getProperty("minehouse.selftest")) || "space".equals(System.getProperty("minehouse.selftest"))) {
@@ -68,16 +68,24 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 			int n = ++t[0];
 			int face = Walk.face(pl);
 			boolean walking = n > 60 && n < 900;
+			// -Pselftest=fly: creative flight up off the side, along it, then down onto it again.
+			boolean fly = "fly".equals(System.getProperty("minehouse.selftest"));
+			if (fly && n == 60) {
+				pl.getAbilities().mayfly = true;
+				pl.getAbilities().flying = true;
+				pl.onUpdateAbilities();
+			}
 			client.options.keyUp.setDown(walking);
 			client.options.keySprint.setDown(false);
-			client.options.keyJump.setDown(walking && pl.horizontalCollision);
+			client.options.keyJump.setDown(fly ? n > 60 && n < 100 : walking && pl.horizontalCollision);
+			client.options.keyShift.setDown(fly && n > 200 && n < 300);
 			if (n == 60) {
 				pl.setYRot(180);
 				pl.setXRot(15);
 			}
 			client.options.setCameraType(n % 600 < 450 ? net.minecraft.client.CameraType.THIRD_PERSON_BACK : net.minecraft.client.CameraType.FIRST_PERSON);
 			if (n % 10 == 0) {
-				org.slf4j.LoggerFactory.getLogger("minehouse-space-client").info("Walk {}: face {}, at {}, ground {}, yaw {}, pitch {}, eye {}, camera {} {}, box {}", n, face,
+				org.slf4j.LoggerFactory.getLogger("minehouse-space-client").info("Walk {}: flying {}, face {}, at {}, ground {}, yaw {}, pitch {}, eye {}, camera {} {}, box {}", n, pl.getAbilities().flying, face,
 						pl.position(), pl.onGround(), pl.getYRot(), pl.getXRot(), pl.getEyePosition(), client.gameRenderer.mainCamera().position(),
 						client.gameRenderer.mainCamera().rotation(), pl.getBoundingBox());
 			}
