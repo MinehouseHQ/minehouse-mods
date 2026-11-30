@@ -11,7 +11,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.color.block.BlockTintSource;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -60,7 +59,10 @@ import net.minecraft.world.phys.Vec3;
  * skipped (see mixin.WindowLoadingScreenMixin) and the snapshot is drawn where it really is, until
  * the real chunks are there.
  *
- * <p>With an Iris shader pack this stays off and the server's picture is drawn as before.
+ * <p>The same with an Iris shader pack (Timur, 29.11: «разломы должны нормально работать с
+ * шейдерами, например Complementary»): all of it is plain geometry in the game's own entity render
+ * types, which a pack draws with its own entity programs, lit and fogged like any mob. Checked with
+ * Iris 1.11.7 and Complementary Reimagined r5.10 (menu-mod README, «Разломы и шейдерпаки»).
  */
 public final class PortalWindows {
 	/** Floats per vertex while clipping: x, y, z, u, v. */
@@ -121,8 +123,6 @@ public final class PortalWindows {
 	private static int readyTicks;
 	/** Entity ids of the pictures drawn this frame instead (by the last submit). */
 	private static final java.util.Set<Integer> HIDDEN = new java.util.HashSet<>();
-	private static Boolean shaders;
-	private static long shadersCheckedAt;
 
 	private PortalWindows() {
 	}
@@ -373,8 +373,11 @@ public final class PortalWindows {
 		}
 		String dim = level.dimension().identifier().toString();
 		long now = System.nanoTime();
+		Minecraft mc = Minecraft.getInstance();
 		for (Window w : WINDOWS.values()) {
-			if (w.view.target().toString().equals(dim) && now - w.inAt < ARRIVE_WITHIN) {
+			// Stood in it lately, or stands in it now: at a low frame rate (a heavy shader pack) the
+			// ticks that would have seen the player inside can be skipped while the server walks them on.
+			if (w.view.target().toString().equals(dim) && (now - w.inAt < ARRIVE_WITHIN || standsIn(mc, w))) {
 				arrived = w;
 				arrivedAt = now;
 				readyTicks = 0;
@@ -385,29 +388,19 @@ public final class PortalWindows {
 		return false;
 	}
 
+	/** Whether this player is in the window's opening now, in the level it stands in. */
+	private static boolean standsIn(Minecraft mc, Window w) {
+		if (mc.player == null || mc.player.level() == null || !w.view.world().toString().equals(mc.player.level().dimension().identifier().toString())) {
+			return false;
+		}
+		Vec3 feet = mc.player.position(), b = w.base();
+		double dx = feet.x - b.x, dz = feet.z - b.z;
+		return dx * dx + dz * dz < 3.5 * 3.5 && feet.y > b.y - 2 && feet.y < b.y + w.view.height();
+	}
+
 	/** The server's picture of a window is not drawn while this draws the room through it. */
 	public static boolean hidden(Entity e) {
 		return !HIDDEN.isEmpty() && HIDDEN.contains(e.getId());
-	}
-
-	static boolean shaderPack() {
-		long now = System.nanoTime();
-		if (shaders != null && now - shadersCheckedAt < 2_000_000_000L) {
-			return shaders;
-		}
-		shadersCheckedAt = now;
-		boolean on = false;
-		if (FabricLoader.getInstance().isModLoaded("iris")) {
-			try {
-				Class<?> api = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
-				Object instance = api.getMethod("getInstance").invoke(null);
-				on = (Boolean) api.getMethod("isShaderPackInUse").invoke(instance);
-			} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-				on = true; // unknown Iris: leave the picture to it
-			}
-		}
-		shaders = on;
-		return on;
 	}
 
 	// ------------------------------------------------------------------ every frame
@@ -433,9 +426,6 @@ public final class PortalWindows {
 				ctx.submitNodeCollector().submitCustomGeometry(pose, RenderTypes.entityTranslucentCull(TextureAtlas.LOCATION_BLOCKS),
 						(p, vc) -> drawPlain(p, vc, fill.translucent, ox, oy, oz));
 			}
-		}
-		if (shaderPack()) {
-			return;
 		}
 		float time = (float) ((System.nanoTime() / 1e9) % 1200.0);
 		long now = System.nanoTime();
@@ -482,12 +472,11 @@ public final class PortalWindows {
 	private static final Map<Integer, List<Shards.Shard>> VOID_SHARDS = new HashMap<>();
 
 	/**
-	 * Whether this draws rift-mod's pictures as broken glass right now: not with a shader pack, and
-	 * not in the mode's own top-down looks, which draw their tears with the screen shader
+	 * Whether this draws rift-mod's pictures as broken glass right now: not in the mode's own top-down looks, which draw their tears with the screen shader
 	 * (RiftTear). Outside the mode that shader drew the blue tear; this takes its place.
 	 */
 	static boolean drawsRiftPictures() {
-		return !shaderPack() && !TopDown.active() && !TopDown.fixed();
+		return !TopDown.active() && !TopDown.fixed();
 	}
 
 	/** The rift into the mini-game: the same broken glass, the deep inside (no room of it here). */

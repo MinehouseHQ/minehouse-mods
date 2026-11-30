@@ -115,7 +115,7 @@ final class WindowSelfTest {
 					mc.player.position(), PortalWindows.windows(), mc.gui.screen() == null ? "-" : mc.gui.screen().getClass().getSimpleName());
 			Screenshot.grab(client.gameDirectory, "window-" + n + ".png", client.gameRenderer.mainRenderTarget(), 1,
 					msg -> MinehouseRiftClient.LOG.info("Screenshot: {}", msg.getString()));
-			if (n >= 45) {
+			if (n >= Integer.getInteger("minehouse.window.shots", 45)) {
 				MinehouseRiftClient.LOG.info("MINEHOUSE_WINDOW_DEMO_DONE");
 				client.stop();
 			}

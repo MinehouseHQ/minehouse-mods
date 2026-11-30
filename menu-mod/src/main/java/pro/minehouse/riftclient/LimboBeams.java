@@ -12,6 +12,9 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -29,6 +32,8 @@ import net.minecraft.world.phys.Vec3;
  * blue at first, that comes up over the given time, holds through the change of world and then clears.
  */
 public final class LimboBeams {
+	/** Plain white, for the beam's quads under a shader pack (see {@link #submit}). */
+	private static final Identifier WHITE = Identifier.fromNamespaceAndPath("minehouse-rift", "textures/fx/white.png");
 	private static final float HEIGHT = 2400;
 		/** Not thinner than this many radians, however far. */
 	private static final float MIN_ANGLE = 0.09f;
@@ -130,7 +135,12 @@ public final class LimboBeams {
 				continue;
 			}
 			final State b = s;
-			ctx.submitNodeCollector().submitCustomGeometry(pose, RenderTypes.debugQuads(), (p, vc) -> draw(p, vc, b, cam, time, reach));
+			// A shader pack draws debug quads with its plain program, lit by the lightmap they don't have:
+			// the beam came out dark grey, or not at all from afar. The same quads as "eyes" (the pack's
+			// emissive program, gbuffers_spidereyes: blended the same, no depth written) glow as they should.
+			boolean pack = ShaderPacks.inUse();
+			ctx.submitNodeCollector().submitCustomGeometry(pose, pack ? RenderTypes.eyes(WHITE) : RenderTypes.debugQuads(),
+					(p, vc) -> draw(p, vc, b, cam, time, reach, pack));
 		}
 	}
 
@@ -181,7 +191,7 @@ public final class LimboBeams {
 	 * Light runs up the body, two strands wind round it, the haze breathes, as in mhBeam. The tubes write no depth
 	 * (debug quads), so the inner ones show through the outer.
 	 */
-	private static void draw(PoseStack.Pose p, VertexConsumer vc, State s, Vec3 cam, float time, float reach) {
+	private static void draw(PoseStack.Pose p, VertexConsumer vc, State s, Vec3 cam, float time, float reach, boolean pack) {
 		LimboPayloads.Beam b = s.beam;
 		double ax = b.x() - cam.x, az = b.z() - cam.z;
 		double hd = Math.max(1e-3, Math.sqrt(ax * ax + az * az));
@@ -219,10 +229,10 @@ public final class LimboBeams {
 				}
 				if (prev != null) {
 					for (int c = 0; c + 1 < n; c++) {
-						vertex(p, vc, prev, c);
-						vertex(p, vc, prev, c + 1);
-						vertex(p, vc, row, c + 1);
-						vertex(p, vc, row, c);
+						vertex(p, vc, prev, c, pack);
+						vertex(p, vc, prev, c + 1, pack);
+						vertex(p, vc, row, c + 1, pack);
+						vertex(p, vc, row, c, pack);
 					}
 				}
 				prev = row;
@@ -265,9 +275,13 @@ public final class LimboBeams {
 		row[at + 2] = (float) (z * k);
 	}
 
-	private static void vertex(PoseStack.Pose p, VertexConsumer vc, float[] row, int c) {
+	private static void vertex(PoseStack.Pose p, VertexConsumer vc, float[] row, int c, boolean pack) {
 		int o = c * 7;
 		vc.addVertex(p, row[o], row[o + 1], row[o + 2]).setColor(row[o + 3], row[o + 4], row[o + 5], row[o + 6]);
+		if (pack) {
+			// the entity format of "eyes": a white texture, full light, no hurt tint
+			vc.setUv(0.5f, 0.5f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(p, 0, 1, 0);
+		}
 	}
 
 	/** The white-out over the whole screen, and under it the vision's steel-blue look. */
