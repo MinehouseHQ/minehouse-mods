@@ -239,6 +239,80 @@ class ServerPackTest {
 		}
 	}
 
+	/** The modpack brought the server's current pack: nothing is downloaded, it is used as is. */
+	@Test
+	void bundledPackMeansNoDownload() throws Exception {
+		byte[] pack = zip("{\"pack\":{\"pack_format\":80,\"description\":\"bundled\"}}");
+		String sha1 = sha1(pack);
+		AtomicInteger downloads = new AtomicInteger();
+		HttpServer server = autohost(pack, sha1, downloads);
+		try {
+			ServerPack.useDirs(this.tmp.resolve("ours"), this.tmp.resolve("downloads"));
+			Files.write(ServerPack.bundledFile(), pack);
+			assertEquals(this.tmp.resolve("bundled-pack.zip"), ServerPack.bundledFile());
+			String base = "http://127.0.0.1:" + server.getAddress().getPort();
+			ServerPack.prefetchNow(base, ServerPack.State.EMPTY);
+			assertEquals(0, downloads.get());
+			assertFalse(Files.exists(ServerPack.file(sha1)), "no second copy in the cache");
+			assertEquals(sha1, ServerPack.readState().sha1());
+			ServerPack.initializeForTest();
+			assertEquals(sha1, ServerPack.activeSha1());
+		} finally {
+			server.stop(0);
+		}
+	}
+
+	/** First launch after install, server unreachable: the game still starts with the modpack's pack. */
+	@Test
+	void freshInstallStartsWithBundledPack() throws Exception {
+		byte[] pack = zip("{}");
+		ServerPack.useDirs(this.tmp.resolve("ours"), this.tmp.resolve("downloads"));
+		Files.write(ServerPack.bundledFile(), pack);
+		ServerPack.initializeForTest();
+		assertEquals(sha1(pack), ServerPack.activeSha1());
+	}
+
+	/** The server moved on since the site was built: the new pack is fetched as before and wins. */
+	@Test
+	void staleBundledPackIsOvertaken() throws Exception {
+		byte[] bundled = zip("{\"pack\":{\"pack_format\":80,\"description\":\"old\"}}");
+		byte[] pack = zip("{\"pack\":{\"pack_format\":80,\"description\":\"new\"}}");
+		String sha1 = sha1(pack);
+		AtomicInteger downloads = new AtomicInteger();
+		HttpServer server = autohost(pack, sha1, downloads);
+		try {
+			ServerPack.useDirs(this.tmp.resolve("ours"), this.tmp.resolve("downloads"));
+			Files.write(ServerPack.bundledFile(), bundled);
+			ServerPack.prefetchNow("http://127.0.0.1:" + server.getAddress().getPort(), ServerPack.State.EMPTY);
+			assertEquals(1, downloads.get());
+			ServerPack.initializeForTest();
+			assertEquals(sha1, ServerPack.activeSha1());
+			assertTrue(Files.isRegularFile(ServerPack.bundledFile()), "the launcher's file stays");
+		} finally {
+			server.stop(0);
+		}
+	}
+
+	/** A modpack pack that broke a reload is left on disk (the launcher owns it) but not offered again. */
+	@Test
+	void brokenBundledPackIsNotOfferedAgain() throws Exception {
+		byte[] pack = zip("{}");
+		ServerPack.useDirs(this.tmp.resolve("ours"), this.tmp.resolve("downloads"));
+		Files.write(ServerPack.bundledFile(), pack);
+		ServerPack.initializeForTest();
+		assertEquals(sha1(pack), ServerPack.activeSha1());
+		ServerPack.onRecovery();
+		assertNull(ServerPack.activeSha1());
+		assertTrue(Files.isRegularFile(ServerPack.bundledFile()));
+		assertNull(ServerPack.bundledSha1());
+		assertNull(ServerPack.find(sha1(pack), null));
+
+		// A new pack from the modpack is fine again.
+		byte[] next = zip("{\"pack\":{\"pack_format\":80,\"description\":\"next\"}}");
+		Files.write(ServerPack.bundledFile(), next);
+		assertEquals(sha1(next), ServerPack.bundledSha1());
+	}
+
 	/** Polymer autohost: serves anything under its prefix, the part after '+' is ignored. */
 	private static HttpServer autohost(byte[] pack, String announcedSha1, AtomicInteger downloads) throws Exception {
 		HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);

@@ -63,7 +63,11 @@ import org.jspecify.annotations.Nullable;
  *   <li>a pack that finishes downloading after the game has loaded is applied right away while
  *       the player is still in the menus ({@link #applyInMenu}), so the join after a pack update
  *       costs no reload either;</li>
- *   <li>each MineHouse server (main, test) keeps its own pack, all of them are prefetched.</li>
+ *   <li>each MineHouse server (main, test) keeps its own pack, all of them are prefetched;</li>
+ *   <li>the MineHouse modpack brings the main server's pack along ({@link #bundledFile},
+ *       {@code minehouse/bundled-pack.zip}, installed and updated by the launcher and
+ *       {@link PackUpdater} like any other file of the pack): a fresh install starts with it, and
+ *       while its SHA-1 is the server's, nothing is downloaded from the server at all.</li>
  * </ul>
  * Anything unexpected (no file, other hash, a broken pack) falls back to the vanilla flow.
  */
@@ -84,6 +88,9 @@ public final class ServerPack {
 
 	private static @Nullable Path dir;
 	private static @Nullable Path vanillaCache;
+	/** SHA-1 of {@link #bundledFile}, cached by size and mtime: it is tens of megabytes. */
+	private static @Nullable String bundledSha1;
+	private static long bundledStamp = Long.MIN_VALUE;
 
 	/** The file our repository source offers, null when none (vanilla handles the server pack). */
 	private static volatile @Nullable Path active;
@@ -328,7 +335,14 @@ public final class ServerPack {
 			activate(file, state.sha1());
 		} else {
 			// The newest is not here (yet): fall back to the newest we have, it is usually close.
-			newestLocal().ifPresent(p -> activate(p, p.getFileName().toString().substring(0, 40)));
+			// The pack from the modpack counts from when it was installed (we never touch its mtime).
+			Path local = newestLocal().orElse(null);
+			String bundled = bundledSha1();
+			if (bundled != null && (local == null || mtime(bundledFile()) >= mtime(local))) {
+				activate(bundledFile(), bundled);
+			} else if (local != null) {
+				activate(local, local.getFileName().toString().substring(0, 40));
+			}
 		}
 		prune();
 	}
@@ -336,9 +350,12 @@ public final class ServerPack {
 	private static void activate(Path file, String sha1) {
 		active = file;
 		activeSha1 = sha1;
-		try {
-			Files.setLastModifiedTime(file, FileTime.fromMillis(System.currentTimeMillis()));
-		} catch (IOException ignored) {
+		if (!file.equals(bundledFile())) {
+			// Last used goes first next time. The modpack's file keeps its mtime: it is its install time.
+			try {
+				Files.setLastModifiedTime(file, FileTime.fromMillis(System.currentTimeMillis()));
+			} catch (IOException ignored) {
+			}
 		}
 		MinehouseMenu.LOG.info("MineHouse server pack {} preloaded", sha1);
 	}
@@ -393,6 +410,15 @@ public final class ServerPack {
 
 	private static void forget(Path file) {
 		deactivate();
+		if (file.equals(bundledFile())) {
+			// The launcher owns that file: leave it, just never offer this one again.
+			try {
+				Files.createDirectories(dir());
+				Files.writeString(dir().resolve("bundled-broken"), String.valueOf(bundledSha1()));
+			} catch (IOException ignored) {
+			}
+			return;
+		}
 		try {
 			if (file.startsWith(dir())) {
 				Files.deleteIfExists(file);
@@ -504,8 +530,44 @@ public final class ServerPack {
 		return dir().resolve(sha1 + ".zip");
 	}
 
-	/** Our copy of the pack with this hash; adopts vanilla's {@code downloads/<id>/<sha1>}. */
+	/**
+	 * The pack the MineHouse modpack installs next to our cache: the main server's pack at the time
+	 * the site was last built ({@code modpack/scripts/build.mjs} in minehouse-landing).
+	 */
+	static Path bundledFile() {
+		return dir().resolveSibling("bundled-pack.zip");
+	}
+
+	/** SHA-1 of the modpack's pack, null when there is none (or it broke a reload once). */
+	static synchronized @Nullable String bundledSha1() {
+		Path file = bundledFile();
+		try {
+			if (!Files.isRegularFile(file)) {
+				return null;
+			}
+			long stamp = Files.size(file) * 31 + mtime(file);
+			if (stamp != bundledStamp || bundledSha1 == null) {
+				bundledSha1 = sha1(file);
+				bundledStamp = stamp;
+			}
+			Path broken = dir().resolve("bundled-broken");
+			if (Files.isRegularFile(broken) && bundledSha1.equals(Files.readString(broken).trim())) {
+				return null;
+			}
+			return bundledSha1;
+		} catch (IOException e) {
+			return null;
+		}
+	}
+
+	/**
+	 * The pack with this hash on disk: the modpack's one, our copy, or vanilla's
+	 * {@code downloads/<id>/<sha1>} (adopted into our cache).
+	 */
 	static @Nullable Path find(String sha1, @Nullable String id) {
+		if (sha1.equals(bundledSha1())) {
+			return bundledFile();
+		}
 		Path ours = file(sha1);
 		if (Files.isRegularFile(ours)) {
 			return ours;
@@ -543,13 +605,20 @@ public final class ServerPack {
 		}
 	}
 
-	/** Keeps the active pack and the newest one of every known server, removes older copies. */
+	/**
+	 * Keeps the active pack and the newest one of every known server, removes older copies and our
+	 * copy of whatever the modpack already brought.
+	 */
 	private static void prune() {
 		if (!Files.isDirectory(dir())) {
 			return;
 		}
 		Set<Path> keep = new java.util.HashSet<>();
 		readState().known().values().forEach(k -> keep.add(file(k.sha1())));
+		String bundled = bundledSha1();
+		if (bundled != null) {
+			keep.remove(file(bundled));
+		}
 		try (Stream<Path> files = Files.list(dir())) {
 			files.filter(ServerPack::isPackFile)
 				.filter(p -> !p.equals(active) && !keep.contains(p))
@@ -630,6 +699,8 @@ public final class ServerPack {
 	static void useDirs(Path ours, Path vanilla) {
 		dir = ours;
 		vanillaCache = vanilla;
+		bundledSha1 = null;
+		bundledStamp = Long.MIN_VALUE;
 		active = null;
 		activeSha1 = null;
 		initialized = false;
