@@ -14,6 +14,12 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Shape.TYPE, (payload, context) -> ShipClient.receive(payload));
 		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Turn.TYPE, (payload, context) -> ShipClient.receive(payload));
 		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Gone.TYPE, (payload, context) -> ShipClient.receive(payload));
+		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Pose.TYPE, (payload, context) -> ShipClient.receive(payload));
+		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Pilot.TYPE, (payload, context) -> ShipClient.receive(payload));
+		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Correct.TYPE, (payload, context) -> ShipClient.receive(payload));
+		ShipClient.rollKey = net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.registerKeyMapping(new net.minecraft.client.KeyMapping(
+				"key.minehouse.ship_roll", com.mojang.blaze3d.platform.InputConstants.KEY_R, pro.minehouse.menu.wardrobe.Wardrobe.CATEGORY));
+		ClientTickEvents.START_CLIENT_TICK.register(ShipClient::predict);
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> ShipClient.clear());
 		ClientTickEvents.END_CLIENT_TICK.register(ShipClient::tick);
 		LevelRenderEvents.COLLECT_SUBMITS.register(ShipClient::submit);
@@ -27,6 +33,14 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 	 * seconds (ship-N.png), every third from behind, while that server flies the player round.
 	 */
 	private static void demo() {
+		// The pilot's course: forward with a right turn, nose down a while, then nose up, then a roll to the left.
+		ShipClient.demoControls = t -> {
+			int phase = t % 200;
+			float look = phase >= 20 && phase < 60 ? 25 : phase >= 70 && phase < 100 ? -20 : 0;
+			boolean rolling = phase >= 120 && phase < 170;
+			float roll = rolling && phase < 140 ? -2f : 0;
+			return new ShipPhysics.Controls(phase < 120, false, false, phase >= 50 && phase < 110, false, false, look, roll, rolling);
+		};
 		int[] ticks = { 0 };
 		int[] shots = { 0 };
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -42,8 +56,8 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 				return;
 			}
 			int n = ++shots[0];
-			org.slf4j.LoggerFactory.getLogger("minehouse-space-client").info("Ship demo {}: ships {}, riding {}, at {}, yaw {}", n,
-					ShipClient.ships(), client.player.getVehicle() != null, client.player.position(), client.player.getYRot());
+			org.slf4j.LoggerFactory.getLogger("minehouse-space-client").info("Ship demo {}: ships {}, riding {}, at {}, yaw {}, {}", n,
+					ShipClient.ships(), client.player.getVehicle() != null, client.player.position(), client.player.getYRot(), ShipClient.debug());
 			for (net.minecraft.world.entity.Entity e : client.level.entitiesForRendering()) {
 				if (e instanceof net.minecraft.world.entity.Display.ItemDisplay item) {
 					org.slf4j.LoggerFactory.getLogger("minehouse-space-client").info("  item display {} at {}, riding {}, item {}", e.getId(),

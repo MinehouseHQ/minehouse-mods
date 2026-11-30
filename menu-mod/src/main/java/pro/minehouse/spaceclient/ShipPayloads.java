@@ -64,9 +64,107 @@ public final class ShipPayloads {
 		}
 	}
 
+	/**
+	 * The ship's whole turn (see {@link ShipPhysics}): yaw, pitch and roll in degrees, and its front in
+	 * ship space, which pitch and roll go about. Sent instead of {@link Turn} to clients that know it.
+	 */
+	public record Pose(int id, float yaw, float pitch, float roll, int frontX, int frontZ) implements CustomPacketPayload {
+		public static final Type<Pose> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "ship_pose"));
+		public static final StreamCodec<FriendlyByteBuf, Pose> CODEC = StreamCodec.of((buf, p) -> {
+			buf.writeVarInt(p.id);
+			buf.writeFloat(p.yaw);
+			buf.writeFloat(p.pitch);
+			buf.writeFloat(p.roll);
+			buf.writeByte(p.frontX);
+			buf.writeByte(p.frontZ);
+		}, buf -> new Pose(buf.readVarInt(), buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readByte(), buf.readByte()));
+
+		@Override
+		public Type<Pose> type() {
+			return TYPE;
+		}
+	}
+
+	/**
+	 * You fly ship {@code id} now, sitting on entity {@code seat} at {@code seatX/Y/Z} in ship space:
+	 * move it yourself from this state with {@link ShipPhysics} and send {@link Control} every tick.
+	 * {@code id} -1: you no longer fly anything.
+	 */
+	public record Pilot(int id, int seat, float seatX, float seatY, float seatZ, float power, int frontX, int frontZ,
+			double x, double y, double z, float yaw, float pitch, float roll) implements CustomPacketPayload {
+		public static final Type<Pilot> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "ship_pilot"));
+		public static final StreamCodec<FriendlyByteBuf, Pilot> CODEC = StreamCodec.of((buf, p) -> {
+			buf.writeVarInt(p.id);
+			buf.writeVarInt(p.seat);
+			buf.writeFloat(p.seatX);
+			buf.writeFloat(p.seatY);
+			buf.writeFloat(p.seatZ);
+			buf.writeFloat(p.power);
+			buf.writeByte(p.frontX);
+			buf.writeByte(p.frontZ);
+			buf.writeDouble(p.x);
+			buf.writeDouble(p.y);
+			buf.writeDouble(p.z);
+			buf.writeFloat(p.yaw);
+			buf.writeFloat(p.pitch);
+			buf.writeFloat(p.roll);
+		}, buf -> new Pilot(buf.readVarInt(), buf.readVarInt(), buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat(),
+				buf.readByte(), buf.readByte(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readFloat(), buf.readFloat(),
+				buf.readFloat()));
+
+		@Override
+		public Type<Pilot> type() {
+			return TYPE;
+		}
+	}
+
+	/** The server did not take the pilot's last move (too fast, into blocks): the ship is here. */
+	public record Correct(int id, double x, double y, double z, float yaw, float pitch, float roll) implements CustomPacketPayload {
+		public static final Type<Correct> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "ship_correct"));
+		public static final StreamCodec<FriendlyByteBuf, Correct> CODEC = StreamCodec.of((buf, c) -> {
+			buf.writeVarInt(c.id);
+			buf.writeDouble(c.x);
+			buf.writeDouble(c.y);
+			buf.writeDouble(c.z);
+			buf.writeFloat(c.yaw);
+			buf.writeFloat(c.pitch);
+			buf.writeFloat(c.roll);
+		}, buf -> new Correct(buf.readVarInt(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readFloat(), buf.readFloat(),
+				buf.readFloat()));
+
+		@Override
+		public Type<Correct> type() {
+			return TYPE;
+		}
+	}
+
+	/** From the pilot's client: where it moved the ship this tick. */
+	public record Control(int id, double x, double y, double z, float yaw, float pitch, float roll) implements CustomPacketPayload {
+		public static final Type<Control> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "ship_control"));
+		public static final StreamCodec<FriendlyByteBuf, Control> CODEC = StreamCodec.of((buf, c) -> {
+			buf.writeVarInt(c.id);
+			buf.writeDouble(c.x);
+			buf.writeDouble(c.y);
+			buf.writeDouble(c.z);
+			buf.writeFloat(c.yaw);
+			buf.writeFloat(c.pitch);
+			buf.writeFloat(c.roll);
+		}, buf -> new Control(buf.readVarInt(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readFloat(), buf.readFloat(),
+				buf.readFloat()));
+
+		@Override
+		public Type<Control> type() {
+			return TYPE;
+		}
+	}
+
 	static void register() {
 		PayloadTypeRegistry.clientboundPlay().register(Shape.TYPE, Shape.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Turn.TYPE, Turn.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Gone.TYPE, Gone.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Pose.TYPE, Pose.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Pilot.TYPE, Pilot.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Correct.TYPE, Correct.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(Control.TYPE, Control.CODEC);
 	}
 }

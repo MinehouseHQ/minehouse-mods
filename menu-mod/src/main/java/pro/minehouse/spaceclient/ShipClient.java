@@ -41,6 +41,10 @@ import net.minecraft.world.phys.Vec3;
  * blocks, drawn every frame where the ship's root display is, turned by the ship's own turn eased
  * between ticks. The block displays that model replaces are not drawn (blocks with their own
  * renderer, chests and such, still are). Riding a ship, the camera turns along with it.
+ *
+ * <p>The pilot's own client flies the ship ({@link ShipPhysics}, like a vanilla boat): it moves it
+ * here at once, draws it and the pilot where it moved it, and tells the server, which checks it.
+ * Looking up and down pitches the ship; holding R, the mouse rolls it instead of turning the view.
  */
 public final class ShipClient {
 	/** Floats per vertex: x, y, z, u, v. */
@@ -62,6 +66,9 @@ public final class ShipClient {
 		float yawO;
 		float yaw;
 		float target;
+		float pitchO, pitch, pitchTarget;
+		float rollO, roll, rollTarget;
+		int frontX, frontZ = -1;
 		int steps;
 
 		Ship(ShipPayloads.Shape shape) {
@@ -72,7 +79,45 @@ public final class ShipClient {
 		float yaw(float partial) {
 			return yawO + Mth.wrapDegrees(yaw - yawO) * partial;
 		}
+
+		org.joml.Quaternionf orientation(float partial) {
+			return ShipPhysics.orientation(yaw(partial), Mth.lerp(partial, pitchO, pitch), Mth.lerp(partial, rollO, roll), frontX, frontZ);
+		}
 	}
+
+	/** The ship this client flies, moved here ({@link ShipPhysics}) and sent to the server. */
+	static final class Piloting {
+		final int id;
+		final int seat;
+		/** Where the pilot's seat is in ship space. */
+		final Vec3 seatAt;
+		final double power;
+		final ShipPhysics.State state;
+		Vec3 posO;
+
+		Piloting(ShipPayloads.Pilot p) {
+			id = p.id();
+			seat = p.seat();
+			seatAt = new Vec3(p.seatX(), p.seatY(), p.seatZ());
+			power = p.power();
+			state = new ShipPhysics.State(new Vec3(p.x(), p.y(), p.z()), p.yaw(), p.frontX(), p.frontZ());
+			state.pitch = p.pitch();
+			state.roll = state.rollTarget = p.roll();
+			posO = state.pos;
+		}
+
+		Vec3 seatPos() {
+			return state.toWorld(seatAt).add(0, ShipPhysics.RIDE_DROP, 0);
+		}
+	}
+
+	private static Piloting piloting;
+	/** Degrees of roll the mouse moved since the last tick, while R is held. */
+	private static float rollInput;
+	static net.minecraft.client.KeyMapping rollKey;
+	/** The selftest's set course instead of the keys, by tick. */
+	static java.util.function.IntFunction<ShipPhysics.Controls> demoControls;
+	private static int predictTicks;
 
 	private static final Map<Integer, Ship> SHIPS = new HashMap<>();
 	/** The ship turn the camera last followed, by ship, while riding one. */
@@ -96,17 +141,167 @@ public final class ShipClient {
 		}
 	}
 
+	static void receive(ShipPayloads.Pose pose) {
+		Ship s = SHIPS.get(pose.id());
+		if (s != null) {
+			s.target = pose.yaw();
+			s.pitchTarget = pose.pitch();
+			s.rollTarget = pose.roll();
+			s.frontX = pose.frontX();
+			s.frontZ = pose.frontZ();
+			s.steps = TURN_STEPS;
+		}
+	}
+
+	static void receive(ShipPayloads.Pilot pilot) {
+		piloting = pilot.id() < 0 ? null : new Piloting(pilot);
+		rollInput = 0;
+	}
+
+	static void receive(ShipPayloads.Correct c) {
+		Piloting p = piloting;
+		if (p != null && p.id == c.id()) {
+			ShipPhysics.State st = p.state;
+			st.pos = p.posO = new Vec3(c.x(), c.y(), c.z());
+			st.yaw = c.yaw();
+			st.pitch = c.pitch();
+			st.roll = st.rollTarget = c.roll();
+			st.velocity = Vec3.ZERO;
+			st.turning = 0;
+		}
+	}
+
 	static void receive(ShipPayloads.Gone gone) {
 		SHIPS.remove(gone.id());
+		if (piloting != null && piloting.id == gone.id()) {
+			piloting = null;
+		}
 	}
 
 	static void clear() {
 		SHIPS.clear();
 		ridingShip = -1;
+		piloting = null;
+	}
+
+	// ------------------------------------------------------------------ flying it (the pilot's client)
+
+	/** Whether the local player sits at the helm of the ship this client flies. */
+	private static boolean atHelm(Minecraft mc) {
+		Piloting p = piloting;
+		return p != null && mc.player != null && mc.player.getVehicle() != null && mc.player.getVehicle().getId() == p.seat
+				&& SHIPS.containsKey(p.id);
+	}
+
+	/** At the start of a tick, before anything rides: one step of the ship this client flies. */
+	static void predict(Minecraft mc) {
+		Piloting p = piloting;
+		if (p == null || mc.level == null || mc.player == null) {
+			return;
+		}
+		Ship s = SHIPS.get(p.id);
+		if (s == null || !atHelm(mc)) {
+			return;
+		}
+		ShipPhysics.State st = p.state;
+		p.posO = st.pos;
+		s.yawO = st.yaw;
+		s.pitchO = st.pitch;
+		s.rollO = st.roll;
+		ShipPhysics.Controls c;
+		if (demoControls != null) {
+			c = demoControls.apply(++predictTicks);
+		} else {
+			net.minecraft.world.entity.player.Input in = mc.player.input.keyPresses;
+			boolean rolling = rollKey != null && rollKey.isDown();
+			c = new ShipPhysics.Controls(in.forward(), in.backward(), in.left(), in.right(), in.jump(), in.sprint(), mc.player.getXRot(),
+					rolling ? rollInput : 0, rolling);
+		}
+		rollInput = 0;
+		ShipPhysics.step(st, c, true, p.power, (at, q) -> fits(mc, s, at, q));
+		s.yaw = s.target = st.yaw;
+		s.pitch = s.pitchTarget = st.pitch;
+		s.roll = s.rollTarget = st.roll;
+		s.frontX = st.frontX;
+		s.frontZ = st.frontZ;
+		s.steps = 0;
+		net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
+				new ShipPayloads.Control(p.id, st.pos.x, st.pos.y, st.pos.z, st.yaw, st.pitch, st.roll));
+	}
+
+	/** Like the server's check: every block of the ship in free, loaded space. */
+	private static boolean fits(Minecraft mc, Ship s, Vec3 at, org.joml.Quaternionf q) {
+		int[] parts = s.shape.parts();
+		BlockPos.MutableBlockPos cell = new BlockPos.MutableBlockPos();
+		org.joml.Vector3f v = new org.joml.Vector3f();
+		for (int i = 0; i + 3 < parts.length; i += 4) {
+			q.transform(parts[i], parts[i + 1] + 0.5f, parts[i + 2], v);
+			cell.set(Mth.floor(at.x + v.x), Mth.floor(at.y + v.y), Mth.floor(at.z + v.z));
+			if (mc.level.isOutsideBuildHeight(cell.getY()) || !mc.level.hasChunkAt(cell)) {
+				return false;
+			}
+			BlockState state = mc.level.getBlockState(cell);
+			if (!state.isAir() && !state.getCollisionShape(mc.level, cell).isEmpty()) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Holding R at the helm, the mouse rolls the ship instead of turning the view. */
+	public static boolean rollsWithMouse() {
+		Minecraft mc = Minecraft.getInstance();
+		return rollKey != null && rollKey.isDown() && atHelm(mc);
+	}
+
+	public static void mouseRoll(double dx) {
+		rollInput += (float) dx * 0.15f;
+	}
+
+	/**
+	 * After {@code vehicle} placed {@code passenger}: on the ship this client flies, by how much to move
+	 * it from there to where the ship is here (the seat and displays follow the server, a moment behind).
+	 */
+	public static Vec3 riderShift(Entity vehicle, Entity passenger) {
+		Piloting p = piloting;
+		if (p == null) {
+			return null;
+		}
+		Ship s = SHIPS.get(p.id);
+		if (s == null) {
+			return null;
+		}
+		if (vehicle.getId() == p.seat) {
+			return p.seatPos().subtract(vehicle.position());
+		}
+		if (vehicle.getId() == s.shape.root()) {
+			return p.state.pos.subtract(vehicle.position());
+		}
+		return null;
+	}
+
+	/** Where to draw a ship: where this client flies it, or its root display. */
+	private static Vec3 drawAt(Minecraft mc, Ship s, float partial) {
+		Piloting p = piloting;
+		if (p != null && p.id == s.shape.id() && atHelm(mc)) {
+			return p.posO.lerp(p.state.pos, partial);
+		}
+		Entity root = mc.level.getEntity(s.shape.root());
+		return root == null ? null : root.getPosition(partial);
 	}
 
 	static int ships() {
 		return SHIPS.size();
+	}
+
+	static String debug() {
+		Piloting p = piloting;
+		if (p == null) {
+			return "not piloting";
+		}
+		ShipPhysics.State st = p.state;
+		return String.format("piloting %d at %.1f %.1f %.1f, yaw %.1f, pitch %.1f, roll %.1f, at helm %s", p.id, st.pos.x, st.pos.y, st.pos.z, st.yaw,
+				st.pitch, st.roll, atHelm(Minecraft.getInstance()));
 	}
 
 	// ------------------------------------------------------------------ the model
@@ -216,10 +411,18 @@ public final class ShipClient {
 			}
 			return;
 		}
+		Piloting p = piloting;
 		for (Ship s : SHIPS.values()) {
+			if (p != null && p.id == s.shape.id() && atHelm(mc)) {
+				continue;
+			}
 			s.yawO = s.yaw;
+			s.pitchO = s.pitch;
+			s.rollO = s.roll;
 			if (s.steps > 0) {
 				s.yaw = Mth.wrapDegrees(s.yaw + Mth.wrapDegrees(s.target - s.yaw) / s.steps);
+				s.pitch += (s.pitchTarget - s.pitch) / s.steps;
+				s.roll += (s.rollTarget - s.roll) / s.steps;
 				s.steps--;
 			}
 		}
@@ -240,6 +443,9 @@ public final class ShipClient {
 
 	/** The ship a rider sits on: the nearest one round its seat, if any. */
 	private static Ship carrying(Minecraft mc, Entity rider, float partial) {
+		if (rider == mc.player && atHelm(mc)) {
+			return SHIPS.get(piloting.id);
+		}
 		Entity seat = rider.getVehicle();
 		if (seat == null || mc.level == null) {
 			return null;
@@ -300,11 +506,10 @@ public final class ShipClient {
 		Vec3 cam = mc.gameRenderer.mainCamera().position();
 		PoseStack pose = ctx.poseStack();
 		for (Ship s : SHIPS.values()) {
-			Entity root = mc.level.getEntity(s.shape.root());
-			if (root == null) {
+			Vec3 at = drawAt(mc, s, partial);
+			if (at == null) {
 				continue;
 			}
-			Vec3 at = root.getPosition(partial);
 			BlockPos lightAt = BlockPos.containing(at.x, at.y + 0.5, at.z);
 			int sky = mc.level.getBrightness(LightLayer.SKY, lightAt);
 			// Light up there may not be worked out yet on this client: open sky is full sky light.
@@ -316,7 +521,7 @@ public final class ShipClient {
 			final int skyLight = sky;
 			pose.pushPose();
 			pose.translate(at.x - cam.x, at.y - cam.y, at.z - cam.z);
-			pose.mulPose(new org.joml.Matrix4f().rotateY(-s.yaw(partial) * Mth.DEG_TO_RAD));
+			pose.mulPose(new org.joml.Matrix4f().rotate(s.orientation(partial)));
 			ctx.submitNodeCollector().submitCustomGeometry(pose, RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS),
 					(p, vc) -> draw(p, vc, s.solid, skyLight, block));
 			if (!s.translucent.isEmpty()) {
