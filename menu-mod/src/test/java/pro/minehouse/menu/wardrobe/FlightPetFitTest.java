@@ -37,7 +37,10 @@ class FlightPetFitTest {
 			for (float fold : new float[] {.65f, 0, .35f, 1}) {
 				var fit = posedFit("end_creeper", 73, true, pitch, fold, 37);
 				assertVector(fit.referenceSeat(), fit.seat());
-				assertVector(new Vector3f(0, .43f, 0), fit.basis().transformDirection(0, 1, 0, new Vector3f()));
+				// The pet leans with the body and turns with the heading: its up is the back's normal.
+				var up = new org.joml.Quaternionf().rotationY((float) Math.toRadians(-37)).rotateX((float) Math.toRadians(pitch))
+						.transform(new Vector3f(0, .43f, 0));
+				assertVector(up, fit.basis().transformDirection(0, 1, 0, new Vector3f()));
 			}
 		}
 	}
@@ -77,6 +80,7 @@ class FlightPetFitTest {
 		state.showJacket = true;
 		state.fallFlyingTimeInTicks = 101;
 		state.xRot = pitch;
+		state.bodyRot = yaw;
 		// ElytraAnimationState interpolates between these wing angles as downward velocity changes.
 		state.elytraRotX = (float) Math.toRadians(15 + 5 * fold);
 		state.elytraRotZ = (float) Math.toRadians(-15 - 75 * fold);

@@ -112,10 +112,13 @@ public final class FlightPetLayer extends RenderLayer<AvatarRenderState, PlayerM
 			default -> .5f;
 		};
 		// The pose entering a world avatar submission is camera-relative translation, not a view
-		// rotation. Keep the seat fixed to the posed back and use upright world axes for the pet.
+		// rotation. Keep the seat fixed to the posed back; the pet faces the flight heading
+		// (body yaw) and leans with the body pitch so it sits on the back, not spins on it.
 		pose.pushPose();
 		pose.setIdentity();
 		pose.translate(seat.x, seat.y, seat.z);
+		pose.rotateDegrees(Axis.YP, -state.bodyRot);
+		pose.rotateDegrees(Axis.XP, state.xRot);
 		pose.scale(scale.x, scale.y, scale.z);
 		if (soleLift != 0) pose.translate(0, soleLift, 0);
 		pose.rotateDegrees(Axis.YP, 180); // ItemDisplayRenderer's FIXED half-turn
