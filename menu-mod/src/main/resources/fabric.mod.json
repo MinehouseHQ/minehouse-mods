@@ -18,10 +18,11 @@
       "pro.minehouse.anvilclient.MinehouseAnvilClient",
       "pro.minehouse.eventseditor.MinehouseEventsEditor",
       "pro.minehouse.zonesclient.MinehouseZonesClient",
-      "pro.minehouse.riftclient.MinehouseRiftClient"
+      "pro.minehouse.riftclient.MinehouseRiftClient",
+      "pro.minehouse.spaceclient.MinehouseSpaceClient"
     ]
   },
-  "mixins": ["minehouse-menu.mixins.json", "minehouse-curbfit.mixins.json", "minehouse-anvil-client.mixins.json", "minehouse-rift-client.mixins.json", "minehouse-voice-fix.mixins.json"],
+  "mixins": ["minehouse-menu.mixins.json", "minehouse-curbfit.mixins.json", "minehouse-anvil-client.mixins.json", "minehouse-rift-client.mixins.json", "minehouse-voice-fix.mixins.json", "minehouse-space-client.mixins.json"],
   "depends": {
     "fabricloader": ">=0.20.1",
     "minecraft": "~26.3",

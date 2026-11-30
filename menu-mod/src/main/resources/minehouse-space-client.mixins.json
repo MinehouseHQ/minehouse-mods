@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "package": "pro.minehouse.spaceclient.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["ShipCameraMixin", "ShipDisplayMixin"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
