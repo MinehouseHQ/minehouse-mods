@@ -77,9 +77,12 @@ public final class SpaceSky {
 		ctx.submitNodeCollector().submitCustomGeometry(ctx.poseStack(), RenderTypes.debugQuads(), (p, vc) -> {
 			stars(p, vc, reach);
 			sun(p, vc, reach);
-			cube(p, vc, HOME.subtract(cam), HOME_HALF, reach, true, 24);
+			// debugQuads sorts its quads far to near before drawing (sortOnUpload) and writes no depth: the
+			// planets go nearer than the stars and the sun, or the stars are drawn over them (Timur 30.11).
+			float planets = reach * 0.92f;
+			cube(p, vc, HOME.subtract(cam), HOME_HALF, planets, true, 24);
 			if (moonFar) {
-				cube(p, vc, m, MOON_HALF, reach, false, 16);
+				cube(p, vc, m, MOON_HALF, planets * 0.99f, false, 16);
 			}
 		});
 	}
