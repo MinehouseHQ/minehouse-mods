@@ -35,8 +35,6 @@ public final class ShipPhysics {
 	public static final double SPACE_DRAG = 0.992;
 	/** The Moon pulls about half as hard. */
 	public static final double MOON_GRAVITY = 0.01;
-	/** The Moon wraps round every this many blocks. */
-	public static final int MOON_SIZE = 512;
 	/** Rider feet sit this far under their seat (a player's vehicle attachment). */
 	public static final double RIDE_DROP = 0.6;
 
@@ -55,8 +53,10 @@ public final class ShipPhysics {
 		public double gravity = GRAVITY;
 		/** How much of its speed it keeps each tick while piloted. */
 		public double drag = DRAG;
-		/** The world wraps round every this many blocks along x and z (the Moon), or 0. */
-		public int wrap;
+		/** Which way the pull is (a unit vector): down, or towards the face of the planet it is over ({@link Planets}). */
+		public Vec3 down = new Vec3(0, -1, 0);
+		/** In space: no pull, except near a planet, whose nearest face pulls ({@link #pull}). */
+		public boolean space;
 		/** Which way the ship heads, level, from the way it was built: for landing and for clients without the mod. */
 		public float yaw;
 		public final int frontX, frontZ;
@@ -182,39 +182,125 @@ public final class ShipPhysics {
 
 	/**
 	 * Sets how the world {@code dimension} (its id) treats ships: space has no pull and little drag, so a
-	 * ship keeps going; the Moon pulls lightly and wraps round. Must match the Space mod's Space class.
+	 * ship keeps going, except near a planet ({@link #pull}). Must match the Space mod's Space class.
 	 */
 	public static void world(State s, String dimension) {
-		switch (dimension) {
-			case "minehouse-space:space" -> {
-				s.gravity = 0;
-				s.drag = SPACE_DRAG;
-				s.wrap = 0;
-			}
-			case "minehouse-space:moon" -> {
-				s.gravity = MOON_GRAVITY;
-				s.drag = DRAG;
-				s.wrap = MOON_SIZE;
-			}
-			default -> {
-				s.gravity = GRAVITY;
-				s.drag = DRAG;
-				s.wrap = 0;
-			}
+		s.space = "minehouse-space:space".equals(dimension);
+		s.gravity = s.space ? 0 : GRAVITY;
+		s.drag = s.space ? SPACE_DRAG : DRAG;
+		s.down = new Vec3(0, -1, 0);
+		pull(s);
+	}
+
+	/** In space near a planet: its nearest face pulls, lightly, and the ship handles as over ground. */
+	public static void pull(State s) {
+		if (!s.space) {
+			return;
+		}
+		Vec3 down = Planets.down(s.pos);
+		if (down == null) {
+			s.gravity = 0;
+			s.drag = SPACE_DRAG;
+		} else {
+			s.gravity = MOON_GRAVITY;
+			s.drag = DRAG;
+			s.down = down;
 		}
 	}
 
-	/** A position brought back onto the wrapping world: −wrap/2 .. wrap/2 along x and z. */
-	public static Vec3 wrapped(Vec3 p, int wrap) {
-		if (wrap <= 0) {
-			return p;
+	/**
+	 * The planets in space (Timur 30.11: one scene, «кубические, по-майнкрафтовски»): cubes of real blocks in the
+	 * space world, the Space mod's SpaceGenerator makes their ground. Each pulls towards its face nearest the
+	 * ship (or player): the face one is over is the ground, whichever of the six it is. Must match the Space mod.
+	 */
+	public static final class Planets {
+		/** A planet: its middle (a block's middle), half its side to where its ground lies on average, how far over that it pulls. */
+		public record Body(String name, double x, double y, double z, int half, double reach) {
+			/** How far out of the cube p is, along the face it is over (negative inside). */
+			public double over(Vec3 p) {
+				return Math.max(Math.abs(p.x - x), Math.max(Math.abs(p.y - y), Math.abs(p.z - z))) - half;
+			}
+
+			/** The face p is over. */
+			public int face(Vec3 p) {
+				return Cube.faceOut(p.x - x, p.y - y, p.z - z);
+			}
 		}
-		return new Vec3(p.x - wrap * Math.floor(p.x / wrap + 0.5), p.y, p.z - wrap * Math.floor(p.z / wrap + 0.5));
+
+		public static final Body MOON = new Body("Луна", 700.5, 60.5, -1100.5, 64, 90);
+		public static final java.util.List<Body> ALL = java.util.List.of(MOON);
+
+		private Planets() {
+		}
+
+		/** The planet p is in reach of, or null. */
+		public static Body near(Vec3 p) {
+			for (Body b : ALL) {
+				if (b.over(p) < b.reach) {
+					return b;
+				}
+			}
+			return null;
+		}
+
+		/** Which way is down at p: into the nearest face of the planet it is near, or null out in space. */
+		public static Vec3 down(Vec3 p) {
+			Body b = near(p);
+			if (b == null) {
+				return null;
+			}
+			Vector3f n = Cube.n(b.face(p));
+			return new Vec3(-n.x, -n.y, -n.z);
+		}
+	}
+
+	/**
+	 * The six faces of a cube planet: face f's frame is its x along {@link #u}, its up along {@link #n} (out of
+	 * the cube), its z along {@link #v}, in space's frame.
+	 */
+	public static final class Cube {
+		/** Out of each face: +y (the top), +x, +z, −x, −z, −y. */
+		private static final int[][] N = { { 0, 1, 0 }, { 1, 0, 0 }, { 0, 0, 1 }, { -1, 0, 0 }, { 0, 0, -1 }, { 0, -1, 0 } };
+		private static final int[][] U = { { 1, 0, 0 }, { 0, 0, -1 }, { 1, 0, 0 }, { 0, 0, 1 }, { -1, 0, 0 }, { 1, 0, 0 } };
+
+		private Cube() {
+		}
+
+		public static Vector3f n(int f) {
+			return new Vector3f(N[f][0], N[f][1], N[f][2]);
+		}
+
+		public static Vector3f u(int f) {
+			return new Vector3f(U[f][0], U[f][1], U[f][2]);
+		}
+
+		public static Vector3f v(int f) {
+			return u(f).cross(n(f));
+		}
+
+		/** The face whose out is {@code x, y, z}'s biggest axis. */
+		public static int faceOut(double x, double y, double z) {
+			double ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z);
+			if (ay >= ax && ay >= az) {
+				return y >= 0 ? 0 : 5;
+			}
+			if (ax >= az) {
+				return x >= 0 ? 1 : 3;
+			}
+			return z >= 0 ? 2 : 4;
+		}
+
+		/** Turns face f's frame (x, up, z) into space's. */
+		public static Quaternionf toCube(int f) {
+			Vector3f u = u(f), n = n(f), v = v(f);
+			return new org.joml.Matrix3f(u.x, u.y, u.z, n.x, n.y, n.z, v.x, v.y, v.z).getNormalizedRotation(new Quaternionf());
+		}
 	}
 
 	/** One tick. {@code piloted}: someone is at the helm (without them the ship drifts to a stop). */
 	public static void step(State s, Controls c, boolean piloted, double power, Fits fits) {
 		double accel = ACCEL * power;
+		pull(s);
 		if (!piloted) {
 			c = Controls.NONE;
 		}
@@ -244,7 +330,8 @@ public final class ShipPhysics {
 		float lift = ((c.up() ? 1 : 0) - (c.down() ? 1 : 0)) * 0.8f;
 		Vector3f thrust = nose.mul(push).add(right.mul(slide)).add(top.mul(lift)).mul((float) accel);
 		// Gravity pulls it down: holding height takes thrust up (jump), like a real ship.
-		Vec3 v = s.velocity.scale(piloted ? s.drag : s.gravity == 0 ? s.drag : 0.8).add(thrust.x, thrust.y - s.gravity, thrust.z);
+		Vec3 v = s.velocity.scale(piloted ? s.drag : s.gravity == 0 ? s.drag : 0.8).add(thrust.x + s.down.x * s.gravity,
+				thrust.y + s.down.y * s.gravity, thrust.z + s.down.z * s.gravity);
 		double max = maxSpeed(power);
 		if (v.length() > max) {
 			v = v.normalize().scale(max);
@@ -254,7 +341,6 @@ public final class ShipPhysics {
 		}
 		s.velocity = v;
 		move(s, s.rot, fits);
-		s.pos = wrapped(s.pos, s.wrap);
 	}
 
 	/** Moves along the velocity one axis at a time, stopping at whatever is in the way. */

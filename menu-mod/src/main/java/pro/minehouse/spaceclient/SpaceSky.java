@@ -11,9 +11,11 @@ import net.minecraft.world.phys.Vec3;
 
 /**
  * The sky of space and of the Moon (Space mod, mods/space-mod, class Space): stars, the sun, and the planets as
- * lit balls. In space the balls hang where the server has them ({@link #HOME}, {@link #MOON} must match
- * Space.HOME and Space.MOON_BALL): fly into one and the server takes the ship down into its world. From the
- * Moon the Overworld hangs big in the black sky.
+ * pixel cubes (Timur 30.11: «кубические, по-майнкрафтовски», like his picture of an Earth cube with an ice cap
+ * on top). In space the cubes hang where the server has them ({@link #HOME}, {@link #MOON} must match
+ * Space.HOME and ShipPhysics.Planets). Space is one scene (Timur 30.11): the Moon is real blocks there, and its
+ * picture is drawn only from further off than its chunks are; the Overworld is only a picture, flying into it
+ * takes a ship home.
  *
  * <p>Drawn like the End opening's beam (riftclient.LimboBeams): debug quads, nothing written to depth, and
  * every vertex further than {@link #reach} pulled in along its ray to that distance, so a ball thousands of
@@ -21,16 +23,14 @@ import net.minecraft.world.phys.Vec3;
  * the half of a ball that faces the eye is drawn.
  */
 public final class SpaceSky {
-	/** Middle and radius of the Overworld's ball in space. */
-	static final Vec3 HOME = new Vec3(0, -2600, 0);
-	static final double HOME_R = 2400;
-	static final Vec3 MOON = new Vec3(700, 60, -1100);
-	static final double MOON_R = 160;
-	/** Where the light comes from, the same in space and on the Moon. */
+	/** Middle and half the side of the Overworld's cube in space. */
+	static final Vec3 HOME = new Vec3(0, -900, 0);
+	static final double HOME_HALF = 600;
+	/** The Moon, a cube of real blocks in space (ShipPhysics.Planets.MOON): drawn as a picture only from afar. */
+	static final Vec3 MOON = new Vec3(ShipPhysics.Planets.MOON.x(), ShipPhysics.Planets.MOON.y(), ShipPhysics.Planets.MOON.z());
+	static final double MOON_HALF = ShipPhysics.Planets.MOON.half();
+	/** Where the light comes from in space. */
 	static final Vec3 SUN = new Vec3(-0.55, 0.42, 0.72).normalize();
-	/** Seen from the Moon: where the Overworld hangs, and how wide (radians across its radius). */
-	static final Vec3 HOME_FROM_MOON = new Vec3(0.35, 0.42, -0.84).normalize();
-	static final double HOME_FROM_MOON_ANGLE = 0.2;
 
 	private static final int STARS = 1400;
 	/** Per star: direction x, y, z, size (radians), brightness, warmth. */
@@ -58,10 +58,6 @@ public final class SpaceSky {
 		return mc.level != null && "minehouse-space:space".equals(mc.level.dimension().identifier().toString());
 	}
 
-	static boolean onMoon(Minecraft mc) {
-		return mc.level != null && "minehouse-space:moon".equals(mc.level.dimension().identifier().toString());
-	}
-
 	/** Far things are drawn at most this far: behind nearly all the ground in view, in front of the far plane. */
 	private static float reach(Minecraft mc) {
 		return Math.max(64, Math.min(mc.options.getEffectiveRenderDistance() * 16 * 0.9f, 600));
@@ -69,23 +65,21 @@ public final class SpaceSky {
 
 	static void submit(LevelRenderContext ctx) {
 		Minecraft mc = Minecraft.getInstance();
-		boolean space = inSpace(mc), moon = onMoon(mc);
-		if (!space && !moon) {
+		if (!inSpace(mc)) {
 			return;
 		}
 		Vec3 cam = mc.gameRenderer.mainCamera().position();
 		float reach = reach(mc);
-		PoseStack pose = ctx.poseStack();
-		ctx.submitNodeCollector().submitCustomGeometry(pose, RenderTypes.debugQuads(), (p, vc) -> {
+		// The Moon's real blocks are there within sight: the picture only past them, where its chunks are not drawn.
+		double sight = mc.options.getEffectiveRenderDistance() * 16;
+		Vec3 m = MOON.subtract(cam);
+		boolean moonFar = Math.max(Math.abs(m.x), Math.max(Math.abs(m.y), Math.abs(m.z))) - MOON_HALF - 20 > sight * 0.85;
+		ctx.submitNodeCollector().submitCustomGeometry(ctx.poseStack(), RenderTypes.debugQuads(), (p, vc) -> {
 			stars(p, vc, reach);
 			sun(p, vc, reach);
-			if (space) {
-				ball(p, vc, HOME.subtract(cam), HOME_R, reach, true, 96, 48);
-				ball(p, vc, MOON.subtract(cam), MOON_R, reach, false, 48, 24);
-			} else {
-				// No parallax from the Moon's ground: the Overworld is a far thing in its sky.
-				double d = 4000;
-				ball(p, vc, HOME_FROM_MOON.scale(d), d * Math.sin(HOME_FROM_MOON_ANGLE), reach, true, 64, 32);
+			cube(p, vc, HOME.subtract(cam), HOME_HALF, reach, true, 24);
+			if (moonFar) {
+				cube(p, vc, m, MOON_HALF, reach, false, 16);
 			}
 		});
 	}
@@ -175,134 +169,89 @@ public final class SpaceSky {
 	// ------------------------------------------------------------------ planets
 
 	/**
-	 * A lit ball round {@code c} (from the eye) of radius {@code radius}, {@code lon} × {@code lat} quads, the
-	 * Overworld's colours ({@code home}) or the Moon's. Only quads facing the eye; then the Overworld's haze.
+	 * A pixel cube round {@code c} (from the eye), {@code half} its half side, {@code grid} × {@code grid} flat
+	 * squares a face, the Overworld's colours ({@code home}) or the Moon's, each face lit as a whole like a
+	 * block's. Only the faces turned to the eye.
 	 */
-	private static void ball(PoseStack.Pose p, VertexConsumer vc, Vec3 c, double radius, float reach, boolean home, int lon, int lat) {
-		double dist = c.length();
-		if (dist < radius) {
+	private static void cube(PoseStack.Pose p, VertexConsumer vc, Vec3 c, double half, float reach, boolean home, int grid) {
+		if (Math.max(Math.abs(c.x), Math.max(Math.abs(c.y), Math.abs(c.z))) < half) {
 			return;
 		}
-		float[] colours = colours(home, lon, lat);
-		float[][] row = null;
-		for (int j = 0; j <= lat; j++) {
-			double phi = Math.PI * j / lat - Math.PI / 2;
-			float[][] next = new float[lon + 1][];
-			for (int i = 0; i <= lon; i++) {
-				double theta = 2 * Math.PI * i / lon;
-				double nx = Math.cos(phi) * Math.cos(theta), ny = Math.sin(phi), nz = Math.cos(phi) * Math.sin(theta);
-				next[i] = point(c, radius, nx, ny, nz, reach, colours, (j * (lon + 1) + i) * 3);
+		double cell = 2 * half / grid;
+		for (int f = 0; f < 6; f++) {
+			org.joml.Vector3f n = ShipPhysics.Cube.n(f), u = ShipPhysics.Cube.u(f), v = ShipPhysics.Cube.v(f);
+			double mx = c.x + n.x * half, my = c.y + n.y * half, mz = c.z + n.z * half;
+			if (mx * n.x + my * n.y + mz * n.z >= 0) {
+				continue;
 			}
-			if (row != null) {
-				for (int i = 0; i < lon; i++) {
-					quad(p, vc, row[i], row[i + 1], next[i + 1], next[i]);
+			double sun = n.x * SUN.x + n.y * SUN.y + n.z * SUN.z;
+			float light = (float) (0.22 + 0.78 * Math.max(0, sun));
+			float[] colours = colours(home, f, grid);
+			for (int i = 0; i < grid; i++) {
+				for (int j = 0; j < grid; j++) {
+					int at = (i * grid + j) * 3;
+					float r = colours[at] * light, g = colours[at + 1] * light, b = colours[at + 2] * light;
+					double x0 = -half + i * cell, z0 = -half + j * cell;
+					corner(p, vc, mx, my, mz, u, v, x0, z0, reach, r, g, b);
+					corner(p, vc, mx, my, mz, u, v, x0, z0 + cell, reach, r, g, b);
+					corner(p, vc, mx, my, mz, u, v, x0 + cell, z0 + cell, reach, r, g, b);
+					corner(p, vc, mx, my, mz, u, v, x0 + cell, z0, reach, r, g, b);
 				}
 			}
-			row = next;
-		}
-		if (home) {
-			haze(p, vc, c, radius, reach, lon, lat);
 		}
 	}
 
-	/** x, y, z (pulled in), r, g, b, a, and whether it faces the eye (1) or not (0). */
-	private static float[] point(Vec3 c, double radius, double nx, double ny, double nz, float reach, float[] colours, int at) {
-		double x = c.x + nx * radius, y = c.y + ny * radius, z = c.z + nz * radius;
-		double l = Math.sqrt(x * x + y * y + z * z);
-		boolean facing = nx * x + ny * y + nz * z < 0;
+	/** A corner of a face's square: the face's middle m plus x along u and z along v, pulled in to {@code reach}. */
+	private static void corner(PoseStack.Pose p, VertexConsumer vc, double mx, double my, double mz, org.joml.Vector3f u, org.joml.Vector3f v,
+			double x, double z, float reach, float r, float g, float b) {
+		double px = mx + u.x * x + v.x * z, py = my + u.y * x + v.y * z, pz = mz + u.z * x + v.z * z;
+		double l = Math.sqrt(px * px + py * py + pz * pz);
 		double k = l > reach ? reach / l : 1;
-		double sun = nx * SUN.x + ny * SUN.y + nz * SUN.z;
-		double light = 0.05 + 0.95 * Math.max(0, sun);
-		return new float[] { (float) (x * k), (float) (y * k), (float) (z * k), (float) (colours[at] * light), (float) (colours[at + 1] * light),
-				(float) (colours[at + 2] * light), 1f, facing ? 1 : 0 };
+		vc.addVertex(p, (float) (px * k), (float) (py * k), (float) (pz * k)).setColor(r, g, b, 1f);
 	}
 
 	private static final java.util.Map<String, float[]> COLOURS = new java.util.HashMap<>();
 
-	/** The ball's colours at every point of its grid, worked out once. */
-	private static float[] colours(boolean home, int lon, int lat) {
-		return COLOURS.computeIfAbsent(home + ":" + lon + "x" + lat, k -> {
-			float[] out = new float[(lat + 1) * (lon + 1) * 3];
-			for (int j = 0; j <= lat; j++) {
-				double phi = Math.PI * j / lat - Math.PI / 2;
-				for (int i = 0; i <= lon; i++) {
-					double theta = 2 * Math.PI * i / lon;
-					double nx = Math.cos(phi) * Math.cos(theta), ny = Math.sin(phi), nz = Math.cos(phi) * Math.sin(theta);
-					float[] col = home ? homeColour(nx, ny, nz) : moonColour(nx, ny, nz);
-					System.arraycopy(col, 0, out, (j * (lon + 1) + i) * 3, 3);
+	/** Face f's squares' colours, worked out once: by the way out of the cube's middle each square's middle is. */
+	private static float[] colours(boolean home, int f, int grid) {
+		return COLOURS.computeIfAbsent(home + ":" + f + ":" + grid, k -> {
+			float[] out = new float[grid * grid * 3];
+			org.joml.Vector3f n = ShipPhysics.Cube.n(f), u = ShipPhysics.Cube.u(f), v = ShipPhysics.Cube.v(f);
+			for (int i = 0; i < grid; i++) {
+				for (int j = 0; j < grid; j++) {
+					double a = (i + 0.5) / grid * 2 - 1, b = (j + 0.5) / grid * 2 - 1;
+					double x = n.x + u.x * a + v.x * b, y = n.y + u.y * a + v.y * b, z = n.z + u.z * a + v.z * b;
+					double l = Math.sqrt(x * x + y * y + z * z);
+					float[] col = home ? homeColour(x / l, y / l, z / l) : moonColour(x / l, y / l, z / l);
+					// a little lighter or darker square by square, like a block's texture
+					float jitter = (float) (1 + hash(f, i, j, home ? 21 : 22) * 0.06);
+					for (int q = 0; q < 3; q++) {
+						out[(i * grid + j) * 3 + q] = Mth.clamp(col[q] * jitter, 0, 1);
+					}
 				}
 			}
 			return out;
 		});
 	}
 
-	private static void quad(PoseStack.Pose p, VertexConsumer vc, float[] a, float[] b, float[] c, float[] d) {
-		if (a[7] + b[7] + c[7] + d[7] == 0) {
-			return;
-		}
-		for (float[] v : new float[][] { a, b, c, d }) {
-			vc.addVertex(p, v[0], v[1], v[2]).setColor(v[3], v[4], v[5], v[6]);
-		}
-	}
-
-	/** The Overworld's blue haze: a shell a little bigger, clear facing the eye, thick at the edge, lit by the sun. */
-	private static void haze(PoseStack.Pose p, VertexConsumer vc, Vec3 c, double radius, float reach, int lon, int lat) {
-		double r = radius * 1.03;
-		double dist = c.length();
-		float[][] row = null;
-		for (int j = 0; j <= lat; j++) {
-			double phi = Math.PI * j / lat - Math.PI / 2;
-			float[][] next = new float[lon + 1][];
-			for (int i = 0; i <= lon; i++) {
-				double theta = 2 * Math.PI * i / lon;
-				double nx = Math.cos(phi) * Math.cos(theta), ny = Math.sin(phi), nz = Math.cos(phi) * Math.sin(theta);
-				double x = c.x + nx * r, y = c.y + ny * r, z = c.z + nz * r;
-				double l = Math.sqrt(x * x + y * y + z * z);
-				double toEye = -(nx * x + ny * y + nz * z) / l;
-				double k = l > reach ? reach / l : 1;
-				double sun = nx * SUN.x + ny * SUN.y + nz * SUN.z;
-				double light = Mth.clamp(sun * 1.4 + 0.25, 0, 1);
-				double edge = Math.pow(1 - Math.max(0, Math.min(1, toEye)), 3);
-				float a = (float) (Math.min(0.85, 0.05 + edge * 1.1) * light);
-				next[i] = new float[] { (float) (x * k), (float) (y * k), (float) (z * k), 0.45f, 0.68f, 1f, a, toEye > 0 && dist > r ? 1 : 0 };
-			}
-			if (row != null) {
-				for (int i = 0; i < lon; i++) {
-					quad(p, vc, row[i], row[i + 1], next[i + 1], next[i]);
-				}
-			}
-			row = next;
-		}
-	}
-
 	// ------------------------------------------------------------------ colours
 
-	/** Seas, land, sand, snow at the poles, and some cloud. */
+	/** Seas, land, sand and ice at the poles, in Minecraft's colours. */
 	private static float[] homeColour(double x, double y, double z) {
 		double land = noise(x * 3, y * 3, z * 3, 1) * 0.65 + noise(x * 7, y * 7, z * 7, 2) * 0.25 + noise(x * 17, y * 17, z * 17, 3) * 0.1;
-		double cloud = noise(x * 5 + 9, y * 9, z * 5, 4) * 0.6 + noise(x * 13, y * 13, z * 13, 5) * 0.4;
-		float r, g, b;
-		if (Math.abs(y) > 0.86 + noise(x * 9, y * 9, z * 9, 6) * 0.06) {
-			r = 0.92f;
-			g = 0.95f;
-			b = 0.98f;
-		} else if (land < 0.02) {
-			float deep = (float) Mth.clamp(-land * 2.5, 0, 1);
-			r = Mth.lerp(deep, 0.18f, 0.08f);
-			g = Mth.lerp(deep, 0.42f, 0.22f);
-			b = Mth.lerp(deep, 0.72f, 0.52f);
-		} else if (land < 0.06) {
-			r = 0.82f;
-			g = 0.77f;
-			b = 0.55f;
-		} else {
-			float dry = (float) Mth.clamp(noise(x * 4 + 3, y * 4, z * 4, 7) + 0.1, 0, 1);
-			r = Mth.lerp(dry, 0.28f, 0.55f);
-			g = Mth.lerp(dry, 0.55f, 0.52f);
-			b = Mth.lerp(dry, 0.2f, 0.28f);
+		if (Math.abs(y) > 0.8 + noise(x * 6, y * 6, z * 6, 6) * 0.08) {
+			// ice: pale, a little bluer where it is sea ice
+			return land < 0.02 ? new float[] { 0.62f, 0.86f, 0.9f } : new float[] { 0.82f, 0.95f, 0.97f };
 		}
-		float white = (float) Mth.clamp((cloud - 0.18) * 2.2, 0, 0.85);
-		return new float[] { Mth.lerp(white, r, 1f), Mth.lerp(white, g, 1f), Mth.lerp(white, b, 1f) };
+		if (land < 0.02) {
+			float deep = (float) Mth.clamp(-land * 2.5, 0, 1);
+			return new float[] { Mth.lerp(deep, 0.16f, 0.07f), Mth.lerp(deep, 0.5f, 0.36f), Mth.lerp(deep, 0.92f, 0.82f) };
+		}
+		if (land < 0.05) {
+			return new float[] { 0.86f, 0.82f, 0.58f };
+		}
+		float dry = (float) Mth.clamp(noise(x * 4 + 3, y * 4, z * 4, 7) + 0.1, 0, 1);
+		return new float[] { Mth.lerp(dry, 0.1f, 0.45f), Mth.lerp(dry, 0.58f, 0.6f), Mth.lerp(dry, 0.12f, 0.2f) };
 	}
 
 	/** Grey, with darker seas of basalt and pale calcite. */

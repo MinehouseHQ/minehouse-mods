@@ -30,6 +30,7 @@ loom {
 			name = "Self-test client"
 			runDir = project.findProperty("selftestDir") ?: "run-selftest"
 			vmArg "-Dminehouse.selftest=${project.findProperty("selftest") ?: "true"}"
+			vmArg "-Dminehouse.space.film=${project.findProperty("film") ?: "false"}"
 			programArgs "--username", "Steve"
 			// -PfilmTimes=0.5,2,5: the moments the film self-test saves (-Pselftest=film)
 			if (project.hasProperty("filmTimes")) {

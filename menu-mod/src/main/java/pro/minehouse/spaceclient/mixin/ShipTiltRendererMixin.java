@@ -24,6 +24,9 @@ abstract class ShipTiltRendererMixin {
 			at = @At("RETURN"))
 	private void minehouseSpace$tilt(LivingEntity entity, LivingEntityRenderState state, float partial, CallbackInfo ci) {
 		org.joml.Quaternionf tilt = ShipClient.riderTilt(entity, partial);
+		if (tilt == null) {
+			tilt = pro.minehouse.spaceclient.WalkView.model(entity);
+		}
 		((ShipTilted) state).minehouseSpace$setTilt(tilt);
 		float body = ShipClient.pilotBodyYaw(entity, partial);
 		if (!Float.isNaN(body)) {

@@ -34,6 +34,9 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(ShipClient::tick);
 		LevelRenderEvents.COLLECT_SUBMITS.register(ShipClient::submit);
 		LevelRenderEvents.COLLECT_SUBMITS.register(SpaceSky::submit);
+		if ("walk".equals(System.getProperty("minehouse.selftest"))) {
+			walkDemo();
+		}
 		if ("ship".equals(System.getProperty("minehouse.selftest")) || "space".equals(System.getProperty("minehouse.selftest"))) {
 			demo();
 		}
@@ -43,6 +46,44 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 	 * -Pselftest=ship -Pjoin=localhost:25565 with space-mod's ./gradlew runShipDemo: a screenshot every two
 	 * seconds (ship-N.png), every third from behind, while that server flies the player round.
 	 */
+	private static final int[] FILM_SPACE = { 0 };
+	private static final net.minecraft.world.phys.Vec3[] FILM_LAST = { null };
+	private static final double[] FILM_SPEED = { 0 };
+
+	/**
+	 * -Pselftest=walk -Pjoin=localhost:25565 with space-mod's ./gradlew runShipDemo -Pdemo=walk: put on the
+	 * Moon's +x side, walks up it (local yaw 180 is toward the top there), over the edge onto the top and on,
+	 * jumping now and then; logs where it is and which face is down. The screen is for ffmpeg (no HUD).
+	 */
+	private static void walkDemo() {
+		int[] t = { 0 };
+		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			var pl = client.player;
+			if (client.level == null || pl == null || !SpaceSky.inSpace(client)) {
+				return;
+			}
+			if (!client.gui.hud.isHidden()) {
+				client.gui.hud.toggle();
+			}
+			int n = ++t[0];
+			int face = Walk.face(pl);
+			boolean walking = n > 60 && n < 900;
+			client.options.keyUp.setDown(walking);
+			client.options.keySprint.setDown(false);
+			client.options.keyJump.setDown(walking && pl.horizontalCollision);
+			if (n == 60) {
+				pl.setYRot(180);
+				pl.setXRot(15);
+			}
+			client.options.setCameraType(n % 600 < 450 ? net.minecraft.client.CameraType.THIRD_PERSON_BACK : net.minecraft.client.CameraType.FIRST_PERSON);
+			if (n % 10 == 0) {
+				org.slf4j.LoggerFactory.getLogger("minehouse-space-client").info("Walk {}: face {}, at {}, ground {}, yaw {}, pitch {}, eye {}, camera {} {}, box {}", n, face,
+						pl.position(), pl.onGround(), pl.getYRot(), pl.getXRot(), pl.getEyePosition(), client.gameRenderer.mainCamera().position(),
+						client.gameRenderer.mainCamera().rotation(), pl.getBoundingBox());
+			}
+		});
+	}
+
 	private static void demo() {
 		// The pilot's course: forward turning right a while, a whole loop up, a barrel roll to the
 		// left, then sliding right while turning back.
@@ -61,6 +102,50 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 				boolean home = level != null && level.dimension() == net.minecraft.world.level.Level.OVERWORLD;
 				return new ShipPhysics.Controls(false, false, false, false, home, false, 0, 0, 0);
 			};
+		}
+		if (Boolean.getBoolean("minehouse.space.film")) {
+			// Filming: up out of the Overworld, straight at the Moon in space until its side pulls, then let it pull
+			// the ship down onto that side; no screenshots, no HUD (write the screen with ffmpeg).
+			ShipPhysics.Planets.Body moon = ShipPhysics.Planets.MOON;
+			ShipClient.demoControls = t -> {
+				var mc = net.minecraft.client.Minecraft.getInstance();
+				if (mc.level == null || mc.player == null) {
+					return ShipPhysics.Controls.NONE;
+				}
+				if (mc.level.dimension() == net.minecraft.world.level.Level.OVERWORLD) {
+					return new ShipPhysics.Controls(false, false, false, false, true, false, 0, 0, 0);
+				}
+				// Gently: thrust only while slower than ~12 blocks a second, so the Moon's blocks have time to show up.
+				net.minecraft.world.phys.Vec3 at = mc.player.position();
+				boolean far = moon.over(at) > moon.reach() - 10 && FILM_SPEED[0] < 0.6;
+				return new ShipPhysics.Controls(far, false, false, false, false, false, 0, 0, 0);
+			};
+			ClientTickEvents.END_CLIENT_TICK.register(client -> {
+				if (client.level == null || client.player == null) {
+					return;
+				}
+				if (!client.gui.hud.isHidden()) {
+					client.gui.hud.toggle();
+				}
+				var pl = client.player;
+				boolean space = SpaceSky.inSpace(client);
+				boolean near = space && moon.over(pl.position()) < moon.reach();
+				FILM_SPEED[0] = FILM_LAST[0] == null ? 0 : pl.position().distanceTo(FILM_LAST[0]);
+				FILM_LAST[0] = pl.position();
+				if (space && !near) {
+					// Look at the Moon.
+					double dx = moon.x() - pl.getX(), dy = moon.y() - pl.getEyeY(), dz = moon.z() - pl.getZ();
+					pl.setYRot((float) Math.toDegrees(Math.atan2(-dx, dz)));
+					pl.setXRot((float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz))));
+				} else if (!space) {
+					pl.setXRot(25f);
+				}
+				pl.yRotO = pl.getYRot();
+				pl.xRotO = pl.getXRot();
+				boolean first = space && !near && FILM_SPACE[0]++ > 60;
+				client.options.setCameraType(first ? net.minecraft.client.CameraType.FIRST_PERSON : net.minecraft.client.CameraType.THIRD_PERSON_BACK);
+			});
+			return;
 		}
 		int[] ticks = { 0 };
 		int[] shots = { 0 };
