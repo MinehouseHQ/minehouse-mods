@@ -64,6 +64,8 @@ import org.jspecify.annotations.Nullable;
  *       the player is still in the menus ({@link #applyInMenu}), so the join after a pack update
  *       costs no reload either;</li>
  *   <li>each MineHouse server (main, test) keeps its own pack, all of them are prefetched;</li>
+ *   <li>a new pack that differs a little from one we have comes as a delta of the changed files
+ *       ({@link #fromDelta}), so a test deploy costs kilobytes, not the whole pack;</li>
  *   <li>the MineHouse modpack brings the main server's pack along ({@link #bundledFile},
  *       {@code minehouse/bundled-pack.zip}, installed and updated by the launcher and
  *       {@link PackUpdater} like any other file of the pack): a fresh install starts with it, and
@@ -80,6 +82,8 @@ public final class ServerPack {
 	static int prefetchReadTimeoutMs = READ_TIMEOUT_MS;
 	static final String AUTOHOST = "/eu.pb4.polymer.autohost/";
 	private static final Pattern SHA1 = Pattern.compile("^[a-f0-9]{40}$");
+	/** What a delta's path may look like (it goes after the autohost prefix). */
+	private static final Pattern DELTA_PATH = Pattern.compile("^minehouse/delta_[0-9]+(\\+[A-Za-z0-9._-]*)?$");
 	private static final PackSelectionConfig SELECTION = new PackSelectionConfig(true, Pack.Position.TOP, true);
 	private static final Gson GSON = new Gson();
 	private static final long STARTUP_WAIT_MS = 2_000L;
@@ -236,6 +240,10 @@ public final class ServerPack {
 			return;
 		}
 		Files.createDirectories(dir());
+		if (json.has("deltas") && json.get("deltas").isJsonObject() && fromDelta(base, json.getAsJsonObject("deltas"), sha1)) {
+			offerFresh(base, sha1);
+			return;
+		}
 		Path tmp = Files.createTempFile(dir(), "download-", ".tmp");
 		try {
 			// HttpURLConnection, not HttpClient: HttpClient's timeout ends with the headers, and a
@@ -265,6 +273,54 @@ public final class ServerPack {
 		} finally {
 			Files.deleteIfExists(tmp);
 		}
+	}
+
+	/**
+	 * The server lists small updates from its last packs (MineHouse Ambient 0.6+): if we have one of
+	 * those packs, download just the changed files and rebuild the new pack ({@link PackDelta}).
+	 * Any failure: false, and the whole pack is downloaded as before.
+	 */
+	private static boolean fromDelta(String base, JsonObject deltas, String sha1) {
+		for (Map.Entry<String, com.google.gson.JsonElement> e : deltas.entrySet()) {
+			String old = normalize(e.getKey());
+			String path = e.getValue().isJsonPrimitive() ? e.getValue().getAsString() : "";
+			if (old == null || !DELTA_PATH.matcher(path).matches()) {
+				continue;
+			}
+			Path from = find(old, null);
+			if (from == null) {
+				continue;
+			}
+			Path tmp = null;
+			try {
+				tmp = Files.createTempFile(dir(), "delta-", ".tmp");
+				HttpURLConnection http = open(base + AUTOHOST + path, CONNECT_TIMEOUT_MS, prefetchReadTimeoutMs);
+				try {
+					if (http.getResponseCode() != 200) {
+						MinehouseMenu.LOG.info("MineHouse server pack delta: HTTP {}", http.getResponseCode());
+						continue;
+					}
+					try (InputStream in = http.getInputStream()) {
+						Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING);
+					}
+				} finally {
+					http.disconnect();
+				}
+				PackDelta.apply(from, old, tmp, sha1, file(sha1));
+				MinehouseMenu.LOG.info("MineHouse server pack {} rebuilt from {} with a {} KB delta", sha1, old, Files.size(tmp) / 1024);
+				return true;
+			} catch (Exception ex) {
+				MinehouseMenu.LOG.info("MineHouse server pack delta from {} failed, downloading the whole pack: {}", old, ex.toString());
+			} finally {
+				if (tmp != null) {
+					try {
+						Files.deleteIfExists(tmp);
+					} catch (IOException ignored) {
+					}
+				}
+			}
+		}
+		return false;
 	}
 
 	/** A prefetched pack is on disk: if it is the current server's and not active, apply it. */

@@ -313,6 +313,132 @@ class ServerPackTest {
 		assertEquals(sha1(next), ServerPack.bundledSha1());
 	}
 
+	/** A test deploy changed a few files: only those come over, the new pack is rebuilt locally. */
+	@Test
+	void rebuildsNewPackFromDelta() throws Exception {
+		java.util.Map<String, String> oldFiles = new java.util.LinkedHashMap<>();
+		oldFiles.put("pack.mcmeta", "{\"pack\":{\"pack_format\":80,\"description\":\"x\"}}");
+		oldFiles.put("assets/a.json", "same");
+		oldFiles.put("assets/gone.json", "removed in the new pack");
+		oldFiles.put("assets/b.json", "old b");
+		java.util.Map<String, String> newFiles = new java.util.LinkedHashMap<>(oldFiles);
+		newFiles.remove("assets/gone.json");
+		newFiles.put("assets/b.json", "new b");
+		newFiles.put("assets/c.json", "added");
+		byte[] old = zipOf(oldFiles);
+		byte[] pack = zipOf(newFiles);
+		String oldSha1 = sha1(old);
+		String sha1 = sha1(pack);
+		byte[] delta = delta(oldSha1, sha1, newFiles, java.util.List.of("assets/b.json", "assets/c.json"), false);
+
+		AtomicInteger downloads = new AtomicInteger();
+		HttpServer server = autohost(pack, sha1, downloads, oldSha1, delta);
+		try {
+			ServerPack.useDirs(this.tmp.resolve("ours"), this.tmp.resolve("downloads"));
+			Files.createDirectories(ServerPack.file(oldSha1).getParent());
+			Files.write(ServerPack.file(oldSha1), old);
+			ServerPack.prefetchNow("http://127.0.0.1:" + server.getAddress().getPort(), ServerPack.State.EMPTY);
+			assertEquals(0, downloads.get(), "the whole pack is not downloaded");
+			Path rebuilt = ServerPack.file(sha1);
+			assertTrue(Files.isRegularFile(rebuilt));
+			try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(rebuilt.toFile())) {
+				assertEquals(newFiles.size(), zip.size());
+				for (var e : newFiles.entrySet()) {
+					assertEquals(e.getValue(), new String(zip.getInputStream(zip.getEntry(e.getKey())).readAllBytes(), StandardCharsets.UTF_8));
+				}
+			}
+			ServerPack.initializeForTest();
+			assertEquals(sha1, ServerPack.activeSha1());
+		} finally {
+			server.stop(0);
+		}
+	}
+
+	/** A delta that doesn't add up is thrown away and the whole pack comes as before. */
+	@Test
+	void brokenDeltaFallsBackToWholePack() throws Exception {
+		java.util.Map<String, String> oldFiles = java.util.Map.of("pack.mcmeta", "{}", "a", "1");
+		java.util.Map<String, String> newFiles = java.util.Map.of("pack.mcmeta", "{}", "a", "2");
+		byte[] old = zipOf(oldFiles);
+		byte[] pack = zipOf(newFiles);
+		String oldSha1 = sha1(old);
+		String sha1 = sha1(pack);
+		byte[] delta = delta(oldSha1, sha1, newFiles, java.util.List.of("a"), true);
+		AtomicInteger downloads = new AtomicInteger();
+		HttpServer server = autohost(pack, sha1, downloads, oldSha1, delta);
+		try {
+			ServerPack.useDirs(this.tmp.resolve("ours"), this.tmp.resolve("downloads"));
+			Files.createDirectories(ServerPack.file(oldSha1).getParent());
+			Files.write(ServerPack.file(oldSha1), old);
+			ServerPack.prefetchNow("http://127.0.0.1:" + server.getAddress().getPort(), ServerPack.State.EMPTY);
+			assertEquals(1, downloads.get());
+			assertEquals(sha1, ServerPack.sha1(ServerPack.file(sha1)));
+		} finally {
+			server.stop(0);
+		}
+	}
+
+	/** Same format as MineHouse Ambient's PackDelta; {@code corrupt} breaks one CRC. */
+	private static byte[] delta(String base, String target, java.util.Map<String, String> files, java.util.List<String> carried, boolean corrupt) throws Exception {
+		com.google.gson.JsonObject entries = new com.google.gson.JsonObject();
+		for (var e : files.entrySet()) {
+			byte[] data = e.getValue().getBytes(StandardCharsets.UTF_8);
+			java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+			crc.update(data);
+			com.google.gson.JsonArray a = new com.google.gson.JsonArray();
+			a.add(corrupt && carried.contains(e.getKey()) ? crc.getValue() ^ 1 : crc.getValue());
+			a.add(data.length);
+			entries.add(e.getKey(), a);
+		}
+		com.google.gson.JsonObject index = new com.google.gson.JsonObject();
+		index.addProperty("format", 1);
+		index.addProperty("base", base);
+		index.addProperty("target", target);
+		index.add("entries", entries);
+		java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+		out.put(PackDelta.INDEX, index.toString());
+		for (String name : carried) {
+			out.put(name, files.get(name));
+		}
+		return zipOf(out);
+	}
+
+	private static byte[] zipOf(java.util.Map<String, String> files) throws Exception {
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+			for (var e : files.entrySet()) {
+				zip.putNextEntry(new ZipEntry(e.getKey()));
+				zip.write(e.getValue().getBytes(StandardCharsets.UTF_8));
+				zip.closeEntry();
+			}
+		}
+		return bytes.toByteArray();
+	}
+
+	private static HttpServer autohost(byte[] pack, String sha1, AtomicInteger downloads, String oldSha1, byte[] delta) throws Exception {
+		HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		server.createContext("/eu.pb4.polymer.autohost/minehouse/pack_info", ex -> {
+			byte[] body = ("{\"id\":\"" + ID + "\",\"sha1\":\"" + sha1 + "\",\"deltas\":{\"" + oldSha1
+				+ "\":\"minehouse/delta_0+x.zip\"}}").getBytes(StandardCharsets.UTF_8);
+			ex.sendResponseHeaders(200, body.length);
+			ex.getResponseBody().write(body);
+			ex.close();
+		});
+		server.createContext("/eu.pb4.polymer.autohost/minehouse/delta_0", ex -> {
+			ex.sendResponseHeaders(200, delta.length);
+			ex.getResponseBody().write(delta);
+			ex.close();
+		});
+		server.createContext("/eu.pb4.polymer.autohost/polymer/resources", ex -> {
+			downloads.incrementAndGet();
+			ex.sendResponseHeaders(200, pack.length);
+			ex.getResponseBody().write(pack);
+			ex.close();
+		});
+		server.start();
+		return server;
+	}
+
 	/** Polymer autohost: serves anything under its prefix, the part after '+' is ignored. */
 	private static HttpServer autohost(byte[] pack, String announcedSha1, AtomicInteger downloads) throws Exception {
 		HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
