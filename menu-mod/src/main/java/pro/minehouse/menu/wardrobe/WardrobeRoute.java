@@ -75,6 +75,7 @@ public final class WardrobeRoute {
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> shown = null);
 		LevelRenderEvents.COLLECT_SUBMITS.register(WardrobeRoute::submit);
 		if (Boolean.getBoolean("minehouse.route.demo")) RouteDemo.register();
+		if (Boolean.getBoolean("minehouse.reveal.demo")) RevealDemo.register();
 	}
 
 	static void receive(String json) {

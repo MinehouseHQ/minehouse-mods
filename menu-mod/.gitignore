@@ -10,5 +10,6 @@ run-updatetest/
 run-demo/
 run-selftest-*/
 run-route-demo/
+run-reveal-demo/
 run-window/
 run-film/
