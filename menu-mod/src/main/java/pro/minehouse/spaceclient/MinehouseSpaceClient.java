@@ -20,7 +20,16 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 		ShipClient.rollKey = net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.registerKeyMapping(new net.minecraft.client.KeyMapping(
 				"key.minehouse.ship_roll", com.mojang.blaze3d.platform.InputConstants.KEY_R, pro.minehouse.menu.wardrobe.Wardrobe.CATEGORY));
 		ClientTickEvents.START_CLIENT_TICK.register(ShipClient::predict);
-		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> ShipClient.clear());
+		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Lifts.TYPE, (payload, context) -> LiftClient.receive(payload));
+		ClientTickEvents.START_CLIENT_TICK.register(LiftClient::tick);
+		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.GlueBoxes.TYPE, (payload, context) -> GlueClient.receive(payload));
+		ClientTickEvents.END_CLIENT_TICK.register(GlueClient::tick);
+		LevelRenderEvents.COLLECT_SUBMITS.register(GlueClient::submit);
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+			ShipClient.clear();
+			LiftClient.clear();
+			GlueClient.clear();
+		});
 		ClientTickEvents.END_CLIENT_TICK.register(ShipClient::tick);
 		LevelRenderEvents.COLLECT_SUBMITS.register(ShipClient::submit);
 		if ("ship".equals(System.getProperty("minehouse.selftest"))) {

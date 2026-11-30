@@ -158,6 +158,55 @@ public final class ShipPayloads {
 		}
 	}
 
+	/** The gravity lifts near you: each block ({@link net.minecraft.core.BlockPos#asLong}) and its column's top y. */
+	public record Lifts(long[] pos, int[] tops) implements CustomPacketPayload {
+		public static final Type<Lifts> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "lifts"));
+		public static final StreamCodec<FriendlyByteBuf, Lifts> CODEC = StreamCodec.of((buf, l) -> {
+			buf.writeLongArray(l.pos);
+			buf.writeVarIntArray(l.tops);
+		}, buf -> new Lifts(buf.readLongArray(), buf.readVarIntArray()));
+
+		@Override
+		public Type<Lifts> type() {
+			return TYPE;
+		}
+	}
+
+	/**
+	 * Ship glue for a player holding it: each glued box near them (six ints: min x y z, max x y z) and
+	 * the first corner they picked, if any ({@code picking}). Clients with the mod draw them as lines.
+	 */
+	public record GlueBoxes(int[] boxes, boolean picking, int x, int y, int z) implements CustomPacketPayload {
+		public static final Type<GlueBoxes> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "glue_boxes"));
+		public static final StreamCodec<FriendlyByteBuf, GlueBoxes> CODEC = StreamCodec.of((buf, g) -> {
+			buf.writeVarIntArray(g.boxes);
+			buf.writeBoolean(g.picking);
+			buf.writeInt(g.x);
+			buf.writeInt(g.y);
+			buf.writeInt(g.z);
+		}, buf -> new GlueBoxes(buf.readVarIntArray(), buf.readBoolean(), buf.readInt(), buf.readInt(), buf.readInt()));
+
+		@Override
+		public Type<GlueBoxes> type() {
+			return TYPE;
+		}
+	}
+
+	/** From a client: left click with the glue on a glued block, take that box's glue off. */
+	public record GlueRemove(int x, int y, int z) implements CustomPacketPayload {
+		public static final Type<GlueRemove> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "glue_remove"));
+		public static final StreamCodec<FriendlyByteBuf, GlueRemove> CODEC = StreamCodec.of((buf, g) -> {
+			buf.writeInt(g.x);
+			buf.writeInt(g.y);
+			buf.writeInt(g.z);
+		}, buf -> new GlueRemove(buf.readInt(), buf.readInt(), buf.readInt()));
+
+		@Override
+		public Type<GlueRemove> type() {
+			return TYPE;
+		}
+	}
+
 	static void register() {
 		PayloadTypeRegistry.clientboundPlay().register(Shape.TYPE, Shape.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Turn.TYPE, Turn.CODEC);
@@ -165,6 +214,9 @@ public final class ShipPayloads {
 		PayloadTypeRegistry.clientboundPlay().register(Pose.TYPE, Pose.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Pilot.TYPE, Pilot.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Correct.TYPE, Correct.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Lifts.TYPE, Lifts.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(GlueBoxes.TYPE, GlueBoxes.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(GlueRemove.TYPE, GlueRemove.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Control.TYPE, Control.CODEC);
 	}
 }
