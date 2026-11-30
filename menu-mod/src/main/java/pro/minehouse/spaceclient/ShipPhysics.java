@@ -14,9 +14,10 @@ import net.minecraft.world.phys.Vec3;
  * pro.minehouse.space.ShipPhysics in the Space mod (mods/space-mod).
  *
  * <p>A ship turns freely about all three of its own axes, all the way round (Timur 30.11: like a
- * spaceship, no limits): the mouse turns its nose left and right and up and down, and with R held
- * the mouse rolls it. The pilot's view turns with it. W/S push along the nose, A/D along its right
- * side, jump and sprint along its top.
+ * spaceship, no limits, with weight): the mouse turns its nose left and right and up and down, and
+ * with R held the mouse rolls it. The pilot's view turns with it. W/S push along the nose, A/D along its right
+ * side, jump and sprint along its top. The planet pulls it down ({@link State#gravity}): it
+ * falls unless its engines hold it up.
  *
  * <p>Turns: {@link State#rot} takes ship space (from the helm's floor, as built) to the world. In
  * ship space the front is ({@link State#frontX}, 0, {@link State#frontZ}): yaw turns about the ship's
@@ -25,12 +26,11 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class ShipPhysics {
 	/** Blocks/tick² of thrust at power 1 (one engine per Assembly.BLOCKS_PER_ENGINE blocks). */
-	public static final double ACCEL = 0.02;
-	public static final double DRAG = 0.92;
-	/** The fastest a ship turns about any of its axes, degrees a tick. */
-	public static final float MAX_SPIN = 9f;
-	/** How quickly the turning catches up with the mouse (the rest is the ship's weight). */
-	public static final float SPIN_FOLLOW = 0.55f;
+	public static final double ACCEL = 0.08;
+	/** Timur 30.11: much faster, so it keeps its speed longer too. */
+	public static final double DRAG = 0.96;
+	/** The planet's pull, blocks/tick² (Timur 30.11: a ship must not just hang in the air). Space will have none. */
+	public static final double GRAVITY = 0.02;
 	/** Rider feet sit this far under their seat (a player's vehicle attachment). */
 	public static final double RIDE_DROP = 0.6;
 
@@ -45,6 +45,8 @@ public final class ShipPhysics {
 		public final Quaternionf rot = new Quaternionf();
 		/** How fast it turns now, degrees a tick about its own top (x), side (y) and front (z). */
 		public final Vector3f spin = new Vector3f();
+		/** How hard the world pulls it down, blocks/tick². */
+		public double gravity = GRAVITY;
 		/** Which way the ship heads, level, from the way it was built: for landing and for clients without the mod. */
 		public float yaw;
 		public final int frontX, frontZ;
@@ -149,9 +151,23 @@ public final class ShipPhysics {
 		return next.normalize();
 	}
 
-	/** The fastest a ship flies, blocks a tick. */
+	/** The fastest a ship flies, blocks a tick (power 1: 45 blocks a second, power 3: 75). */
 	public static double maxSpeed(double power) {
-		return 0.5 + 0.25 * power;
+		return 1.5 + 0.75 * power;
+	}
+
+	/** The fastest a ship turns about any of its axes, degrees a tick: a heavy ship (low power) turns slower. */
+	public static float maxSpin(double power) {
+		return (float) (4 + 2 * power);
+	}
+
+	/**
+	 * How much of the way to the mouse's turn the ship's turning gets each tick (Timur 30.11: turns
+	 * need weight and inertia): it speeds up into a turn and keeps turning a little after the mouse
+	 * stops, a heavy ship more.
+	 */
+	public static float spinFollow(double power) {
+		return (float) (0.06 + 0.04 * power);
 	}
 
 	/** One tick. {@code piloted}: someone is at the helm (without them the ship drifts to a stop). */
@@ -161,10 +177,11 @@ public final class ShipPhysics {
 			c = Controls.NONE;
 		}
 
-		// Turn: the ship's turning follows the mouse, with a little weight.
-		s.spin.x += (Mth.clamp(c.turnYaw(), -MAX_SPIN, MAX_SPIN) - s.spin.x) * SPIN_FOLLOW;
-		s.spin.y += (Mth.clamp(c.turnPitch(), -MAX_SPIN, MAX_SPIN) - s.spin.y) * SPIN_FOLLOW;
-		s.spin.z += (Mth.clamp(c.turnRoll(), -MAX_SPIN, MAX_SPIN) - s.spin.z) * SPIN_FOLLOW;
+		// Turn: the ship's turning follows the mouse, with weight.
+		float maxSpin = maxSpin(power), follow = spinFollow(power);
+		s.spin.x += (Mth.clamp(c.turnYaw(), -maxSpin, maxSpin) - s.spin.x) * follow;
+		s.spin.y += (Mth.clamp(c.turnPitch(), -maxSpin, maxSpin) - s.spin.y) * follow;
+		s.spin.z += (Mth.clamp(c.turnRoll(), -maxSpin, maxSpin) - s.spin.z) * follow;
 		if (s.spin.lengthSquared() < 1.0e-4f) {
 			s.spin.zero();
 		} else {
@@ -184,7 +201,8 @@ public final class ShipPhysics {
 		float slide = ((c.right() ? 1 : 0) - (c.left() ? 1 : 0)) * 0.7f;
 		float lift = ((c.up() ? 1 : 0) - (c.down() ? 1 : 0)) * 0.8f;
 		Vector3f thrust = nose.mul(push).add(right.mul(slide)).add(top.mul(lift)).mul((float) accel);
-		Vec3 v = s.velocity.scale(piloted ? DRAG : 0.8).add(thrust.x, thrust.y, thrust.z);
+		// Gravity pulls it down: holding height takes thrust up (jump), like a real ship.
+		Vec3 v = s.velocity.scale(piloted ? DRAG : 0.8).add(thrust.x, thrust.y - s.gravity, thrust.z);
 		double max = maxSpeed(power);
 		if (v.length() > max) {
 			v = v.normalize().scale(max);

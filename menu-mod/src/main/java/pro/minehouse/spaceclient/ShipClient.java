@@ -458,6 +458,37 @@ public final class ShipClient {
 		return false;
 	}
 
+	/**
+	 * How to turn a rider's model seen from outside (third person, other players) so it stands on the
+	 * ship as it pitches and rolls: the ship's turn without its heading, about the rider's feet. Null
+	 * off a ship or on a level one.
+	 */
+	public static org.joml.Quaternionf riderTilt(Entity rider, float partial) {
+		Minecraft mc = Minecraft.getInstance();
+		if (SHIPS.isEmpty() || rider.getVehicle() == null) {
+			return null;
+		}
+		Ship s = carrying(mc, rider, partial);
+		if (s == null) {
+			return null;
+		}
+		org.joml.Quaternionf q = s.orientation(partial);
+		float h = ShipPhysics.heading(q, s.frontX, s.frontZ) * Mth.DEG_TO_RAD;
+		// q = Y(-h)·tilt in ship space; in the world that tilt is q·Y(h).
+		org.joml.Quaternionf w = q.mul(new org.joml.Quaternionf().rotationY(h));
+		return Math.abs(w.w) > 0.99999f ? null : w;
+	}
+
+	/** At the helm here: which way the pilot's body faces, along the ship's nose (else NaN). */
+	public static float pilotBodyYaw(Entity rider, float partial) {
+		Minecraft mc = Minecraft.getInstance();
+		if (rider != mc.player || !atHelm(mc)) {
+			return Float.NaN;
+		}
+		Ship s = SHIPS.get(piloting.id);
+		return ShipPhysics.noseYaw(s.yaw(partial), s.frontX, s.frontZ);
+	}
+
 	/** The ship a rider sits on: the nearest one round its seat, if any. */
 	private static Ship carrying(Minecraft mc, Entity rider, float partial) {
 		if (rider == mc.player && atHelm(mc)) {

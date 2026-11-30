@@ -162,16 +162,37 @@ public final class ShipPayloads {
 		}
 	}
 
-	/** The gravity lifts near you: each block ({@link net.minecraft.core.BlockPos#asLong}) and its column's top y. */
-	public record Lifts(long[] pos, int[] tops) implements CustomPacketPayload {
-		public static final Type<Lifts> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "lifts"));
+	/**
+	 * The gravity lifts near a player with the client mod: block, column length, the way it works
+	 * ({@code Direction} 3D value) and speed in hundredths (-100..100).
+	 */
+	public record Lifts(long[] pos, int[] lengths, int[] dirs, int[] speeds) implements CustomPacketPayload {
+		public static final Type<Lifts> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "gravity_lifts"));
 		public static final StreamCodec<FriendlyByteBuf, Lifts> CODEC = StreamCodec.of((buf, l) -> {
 			buf.writeLongArray(l.pos);
-			buf.writeVarIntArray(l.tops);
-		}, buf -> new Lifts(buf.readLongArray(), buf.readVarIntArray()));
+			buf.writeVarIntArray(l.lengths);
+			buf.writeVarIntArray(l.dirs);
+			buf.writeVarIntArray(l.speeds);
+		}, buf -> new Lifts(buf.readLongArray(), buf.readVarIntArray(), buf.readVarIntArray(), buf.readVarIntArray()));
 
 		@Override
 		public Type<Lifts> type() {
+			return TYPE;
+		}
+	}
+
+	/** From a client's lift menu: the lift at x y z goes at {@code speed} (-1..1). */
+	public record LiftSpeed(int x, int y, int z, float speed) implements CustomPacketPayload {
+		public static final Type<LiftSpeed> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "lift_speed"));
+		public static final StreamCodec<FriendlyByteBuf, LiftSpeed> CODEC = StreamCodec.of((buf, l) -> {
+			buf.writeVarInt(l.x);
+			buf.writeVarInt(l.y);
+			buf.writeVarInt(l.z);
+			buf.writeFloat(l.speed);
+		}, buf -> new LiftSpeed(buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readFloat()));
+
+		@Override
+		public Type<LiftSpeed> type() {
 			return TYPE;
 		}
 	}
@@ -221,6 +242,7 @@ public final class ShipPayloads {
 		PayloadTypeRegistry.clientboundPlay().register(Lifts.TYPE, Lifts.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(GlueBoxes.TYPE, GlueBoxes.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(GlueRemove.TYPE, GlueRemove.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(LiftSpeed.TYPE, LiftSpeed.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Control.TYPE, Control.CODEC);
 	}
 }

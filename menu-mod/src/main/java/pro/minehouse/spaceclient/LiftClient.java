@@ -1,33 +1,80 @@
 package pro.minehouse.spaceclient;
 
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 
 /**
  * Gravity lifts of the Space mod, moved on this client so they carry you without lag: the server
- * says where they are ({@link ShipPayloads.Lifts}, once a second) and leaves the push to us. Must
- * push like pro.minehouse.space.GravityLift#push in the Space mod.
+ * says where they are, which way they point, how long and how fast ({@link ShipPayloads.Lifts},
+ * once a second) and leaves the push to us ({@link LiftPhysics}, the same as the server's).
+ * Right click on a lift with an empty hand opens its speed slider ({@link LiftScreen}).
  */
 public final class LiftClient {
-	static final double RADIUS = 0.8;
-	static final double UP = 0.5, DOWN = -0.25;
-
 	private static long[] pos = new long[0];
-	private static int[] tops = new int[0];
+	private static int[] lengths = new int[0];
+	private static int[] dirs = new int[0];
+	private static float[] speeds = new float[0];
 
 	private LiftClient() {
 	}
 
+	static void register() {
+		UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
+			if (!level.isClientSide() || hand != InteractionHand.MAIN_HAND || !player.getMainHandItem().isEmpty() || player.isShiftKeyDown()) {
+				return InteractionResult.PASS;
+			}
+			int i = indexOf(hit.getBlockPos());
+			if (i < 0) {
+				return InteractionResult.PASS;
+			}
+			Minecraft.getInstance().gui.setScreen(new LiftScreen(hit.getBlockPos(), speeds[i]));
+			return InteractionResult.SUCCESS;
+		});
+	}
+
+	static int indexOf(BlockPos at) {
+		long key = at.asLong();
+		for (int i = 0; i < pos.length; i++) {
+			if (pos[i] == key) {
+				return i;
+			}
+		}
+		return -1;
+	}
+
+	/** From the slider: tell the server, and push with the new speed at once. */
+	static void setSpeed(BlockPos at, float speed) {
+		int i = indexOf(at);
+		if (i >= 0) {
+			speeds[i] = speed;
+		}
+		ClientPlayNetworking.send(new ShipPayloads.LiftSpeed(at.getX(), at.getY(), at.getZ(), speed));
+	}
+
 	static void receive(ShipPayloads.Lifts lifts) {
 		pos = lifts.pos();
-		tops = lifts.tops();
+		lengths = lifts.lengths();
+		dirs = lifts.dirs();
+		float[] s = new float[lifts.speeds().length];
+		for (int i = 0; i < s.length; i++) {
+			s[i] = lifts.speeds()[i] / 100f;
+		}
+		speeds = s;
 	}
 
 	static void clear() {
 		pos = new long[0];
-		tops = new int[0];
+		lengths = new int[0];
+		dirs = new int[0];
+		speeds = new float[0];
 	}
 
 	/** At the start of a tick, before the player moves. */
@@ -36,31 +83,18 @@ public final class LiftClient {
 		if (player == null || pos.length == 0 || player.isPassenger() || player.isSpectator() || player.getAbilities().flying) {
 			return;
 		}
-		Vec3 at = player.position();
-		for (int i = 0; i < pos.length; i++) {
+		Vec3 middle = player.position().add(0, player.getBbHeight() / 2, 0);
+		for (int i = 0; i < pos.length && i < lengths.length && i < dirs.length && i < speeds.length; i++) {
 			BlockPos base = BlockPos.of(pos[i]);
-			int top = tops[i];
-			if (Math.abs(at.x - (base.getX() + 0.5)) < RADIUS && Math.abs(at.z - (base.getZ() + 0.5)) < RADIUS && at.y >= base.getY() + 0.5
-					&& at.y < top) {
-				player.setDeltaMovement(push(at, player.getDeltaMovement(), base, top, player.isShiftKeyDown()));
-				player.resetFallDistance();
-				return;
+			Direction dir = Direction.from3DDataValue(dirs[i]);
+			if (!LiftPhysics.inColumn(middle, base, dir, lengths[i])) {
+				continue;
 			}
+			Vec2 mv = player.input.getMoveVector();
+			Vec3 walk = LiftPhysics.walk(mv.y, mv.x, player.getYRot());
+			player.setDeltaMovement(LiftPhysics.push(middle, player.getDeltaMovement(), base, dir, lengths[i], speeds[i], player.isShiftKeyDown(), walk));
+			player.resetFallDistance();
+			return;
 		}
-	}
-
-	static Vec3 push(Vec3 at, Vec3 v, BlockPos base, int top, boolean sneaking) {
-		double target;
-		if (sneaking) {
-			target = DOWN;
-		} else if (at.y > top - 2.2) {
-			target = (top - 2.2 - at.y) * 0.3;
-		} else {
-			target = Math.min(UP, v.y + 0.12);
-		}
-		double cx = base.getX() + 0.5, cz = base.getZ() + 0.5;
-		double vx = v.x * 0.85 + (cx - at.x) * 0.06;
-		double vz = v.z * 0.85 + (cz - at.z) * 0.06;
-		return new Vec3(vx, target / 0.98 + 0.08, vz);
 	}
 }
