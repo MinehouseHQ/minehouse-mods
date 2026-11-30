@@ -44,8 +44,8 @@ import net.minecraft.world.phys.Vec3;
  *
  * <p>The pilot's own client flies the ship ({@link ShipPhysics}, like a vanilla boat): it moves it
  * here at once, draws it and the pilot where it moved it, and tells the server, which checks it.
- * The nose follows the pilot's look (and their view does not swing with the ship); holding R, the
- * mouse rolls it instead of turning the view.
+ * The mouse turns the ship itself, all the way round about all its axes (R and the mouse roll it),
+ * and the pilot's view is the ship's: the camera turns with it, upside down and all.
  */
 public final class ShipClient {
 	/** Floats per vertex: x, y, z, u, v. */
@@ -64,25 +64,25 @@ public final class ShipClient {
 		final Set<Integer> hidden = new HashSet<>();
 		/** How far a block of it is from its middle, at most. */
 		double radius;
-		float yawO;
-		float yaw;
-		float target;
-		float pitchO, pitch, pitchTarget;
-		float rollO, roll, rollTarget;
+		final org.joml.Quaternionf rotO = new org.joml.Quaternionf();
+		final org.joml.Quaternionf rot = new org.joml.Quaternionf();
+		final org.joml.Quaternionf target = new org.joml.Quaternionf();
 		int frontX, frontZ = -1;
 		int steps;
 
 		Ship(ShipPayloads.Shape shape) {
 			this.shape = shape;
-			this.yawO = this.yaw = this.target = shape.yaw();
+			rot.rotationY(-shape.yaw() * Mth.DEG_TO_RAD);
+			rotO.set(rot);
+			target.set(rot);
 		}
 
 		float yaw(float partial) {
-			return yawO + Mth.wrapDegrees(yaw - yawO) * partial;
+			return ShipPhysics.heading(orientation(partial), frontX, frontZ);
 		}
 
 		org.joml.Quaternionf orientation(float partial) {
-			return ShipPhysics.orientation(yaw(partial), Mth.lerp(partial, pitchO, pitch), Mth.lerp(partial, rollO, roll), frontX, frontZ);
+			return rotO.slerp(rot, partial, new org.joml.Quaternionf());
 		}
 	}
 
@@ -101,9 +101,8 @@ public final class ShipClient {
 			seat = p.seat();
 			seatAt = new Vec3(p.seatX(), p.seatY(), p.seatZ());
 			power = p.power();
-			state = new ShipPhysics.State(new Vec3(p.x(), p.y(), p.z()), p.yaw(), p.frontX(), p.frontZ());
-			state.pitch = p.pitch();
-			state.roll = state.rollTarget = p.roll();
+			state = new ShipPhysics.State(new Vec3(p.x(), p.y(), p.z()), 0, p.frontX(), p.frontZ());
+			state.turnTo(new org.joml.Quaternionf(p.qx(), p.qy(), p.qz(), p.qw()));
 			posO = state.pos;
 		}
 
@@ -113,8 +112,10 @@ public final class ShipClient {
 	}
 
 	private static Piloting piloting;
-	/** Degrees of roll the mouse moved since the last tick, while R is held. */
-	private static float rollInput;
+	/** Degrees the mouse turned the ship since the last tick: about its top, its side and (R held) its front. */
+	private static float turnYaw, turnPitch, turnRoll;
+	/** Eye height of the pilot, in ship space above where they stand. */
+	private static final double EYE = 1.62;
 	static net.minecraft.client.KeyMapping rollKey;
 	/** The selftest's set course instead of the keys, by tick. */
 	static java.util.function.IntFunction<ShipPhysics.Controls> demoControls;
@@ -137,7 +138,7 @@ public final class ShipClient {
 	static void receive(ShipPayloads.Turn turn) {
 		Ship s = SHIPS.get(turn.id());
 		if (s != null) {
-			s.target = turn.yaw();
+			s.target.rotationY(-turn.yaw() * Mth.DEG_TO_RAD);
 			s.steps = TURN_STEPS;
 		}
 	}
@@ -145,9 +146,7 @@ public final class ShipClient {
 	static void receive(ShipPayloads.Pose pose) {
 		Ship s = SHIPS.get(pose.id());
 		if (s != null) {
-			s.target = pose.yaw();
-			s.pitchTarget = pose.pitch();
-			s.rollTarget = pose.roll();
+			s.target.set(pose.qx(), pose.qy(), pose.qz(), pose.qw()).normalize();
 			s.frontX = pose.frontX();
 			s.frontZ = pose.frontZ();
 			s.steps = TURN_STEPS;
@@ -156,7 +155,7 @@ public final class ShipClient {
 
 	static void receive(ShipPayloads.Pilot pilot) {
 		piloting = pilot.id() < 0 ? null : new Piloting(pilot);
-		rollInput = 0;
+		turnYaw = turnPitch = turnRoll = 0;
 	}
 
 	static void receive(ShipPayloads.Correct c) {
@@ -164,11 +163,9 @@ public final class ShipClient {
 		if (p != null && p.id == c.id()) {
 			ShipPhysics.State st = p.state;
 			st.pos = p.posO = new Vec3(c.x(), c.y(), c.z());
-			st.yaw = c.yaw();
-			st.pitch = c.pitch();
-			st.roll = st.rollTarget = c.roll();
+			st.turnTo(new org.joml.Quaternionf(c.qx(), c.qy(), c.qz(), c.qw()));
 			st.velocity = Vec3.ZERO;
-			st.turning = 0;
+			st.spin.zero();
 		}
 	}
 
@@ -206,30 +203,23 @@ public final class ShipClient {
 		}
 		ShipPhysics.State st = p.state;
 		p.posO = st.pos;
-		s.yawO = st.yaw;
-		s.pitchO = st.pitch;
-		s.rollO = st.roll;
+		s.rotO.set(st.rot);
 		ShipPhysics.Controls c;
 		if (demoControls != null) {
 			c = demoControls.apply(++predictTicks);
-			c = new ShipPhysics.Controls(c.forward(), c.back(), c.left(), c.right(), c.up(), c.down(), mc.player.getYRot(), c.lookPitch(),
-					c.rollInput(), c.rollHeld());
 		} else {
 			net.minecraft.world.entity.player.Input in = mc.player.input.keyPresses;
-			boolean rolling = rollKey != null && rollKey.isDown();
-			c = new ShipPhysics.Controls(in.forward(), in.backward(), in.left(), in.right(), in.jump(), in.sprint(), mc.player.getYRot(), mc.player.getXRot(),
-					rolling ? rollInput : 0, rolling);
+			c = new ShipPhysics.Controls(in.forward(), in.backward(), in.left(), in.right(), in.jump(), in.sprint(), turnYaw, turnPitch, turnRoll);
 		}
-		rollInput = 0;
+		turnYaw = turnPitch = turnRoll = 0;
 		ShipPhysics.step(st, c, true, p.power, (at, q) -> fits(mc, s, at, q));
-		s.yaw = s.target = st.yaw;
-		s.pitch = s.pitchTarget = st.pitch;
-		s.roll = s.rollTarget = st.roll;
+		s.rot.set(st.rot);
+		s.target.set(st.rot);
 		s.frontX = st.frontX;
 		s.frontZ = st.frontZ;
 		s.steps = 0;
 		net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
-				new ShipPayloads.Control(p.id, st.pos.x, st.pos.y, st.pos.z, st.yaw, st.pitch, st.roll));
+				new ShipPayloads.Control(p.id, st.pos.x, st.pos.y, st.pos.z, st.rot.x, st.rot.y, st.rot.z, st.rot.w));
 	}
 
 	/** Like the server's check: every block of the ship in free, loaded space. */
@@ -251,14 +241,41 @@ public final class ShipClient {
 		return true;
 	}
 
-	/** Holding R at the helm, the mouse rolls the ship instead of turning the view. */
-	public static boolean rollsWithMouse() {
-		Minecraft mc = Minecraft.getInstance();
-		return rollKey != null && rollKey.isDown() && atHelm(mc);
+	/** At the helm the mouse turns the ship, not the view (the view is the ship's). */
+	public static boolean steersWithMouse() {
+		return atHelm(Minecraft.getInstance());
 	}
 
-	public static void mouseRoll(double dx) {
-		rollInput += (float) dx * 0.15f;
+	/** The mouse moved (as {@code Entity.turn} gets it): sideways turns the ship, or rolls it with R held; up and down pitch it. */
+	public static void mouseTurn(double dx, double dy) {
+		if (rollKey != null && rollKey.isDown()) {
+			turnRoll += (float) dx * 0.15f;
+		} else {
+			turnYaw += (float) dx * 0.15f;
+		}
+		turnPitch += (float) dy * 0.15f;
+	}
+
+	/**
+	 * The pilot's view, after the camera took the player's: looking along the ship's nose from where
+	 * they stand on it, its top up, turned with it all the way. Null when not at the helm.
+	 */
+	public static org.joml.Quaternionf pilotView(float partial, Vec3[] eye) {
+		Minecraft mc = Minecraft.getInstance();
+		Piloting p = piloting;
+		if (p == null || !atHelm(mc)) {
+			return null;
+		}
+		Ship s = SHIPS.get(p.id);
+		if (s == null) {
+			return null;
+		}
+		org.joml.Quaternionf q = s.orientation(partial);
+		org.joml.Vector3f at = q.transform(new org.joml.Vector3f((float) p.seatAt.x, (float) (p.seatAt.y + EYE), (float) p.seatAt.z));
+		eye[0] = p.posO.lerp(p.state.pos, partial).add(at.x, at.y, at.z);
+		// The camera looks down its -Z: turned like a player looking along the ship's front, then as the ship is.
+		float frontYaw = (float) Math.atan2(-p.state.frontX, p.state.frontZ);
+		return q.mul(new org.joml.Quaternionf().rotationY((float) Math.PI - frontYaw));
 	}
 
 	/**
@@ -303,8 +320,9 @@ public final class ShipClient {
 			return "not piloting";
 		}
 		ShipPhysics.State st = p.state;
-		return String.format("piloting %d at %.1f %.1f %.1f, yaw %.1f, pitch %.1f, roll %.1f, at helm %s", p.id, st.pos.x, st.pos.y, st.pos.z, st.yaw,
-				st.pitch, st.roll, atHelm(Minecraft.getInstance()));
+		org.joml.Vector3f nose = st.dir(st.frontX, 0, st.frontZ), top = st.dir(0, 1, 0);
+		return String.format("piloting %d at %.1f %.1f %.1f, heading %.1f, nose %.2f %.2f %.2f, top %.2f %.2f %.2f, at helm %s", p.id, st.pos.x, st.pos.y,
+				st.pos.z, st.yaw, nose.x, nose.y, nose.z, top.x, top.y, top.z, atHelm(Minecraft.getInstance()));
 	}
 
 	// ------------------------------------------------------------------ the model
@@ -419,13 +437,9 @@ public final class ShipClient {
 			if (p != null && p.id == s.shape.id() && atHelm(mc)) {
 				continue;
 			}
-			s.yawO = s.yaw;
-			s.pitchO = s.pitch;
-			s.rollO = s.roll;
+			s.rotO.set(s.rot);
 			if (s.steps > 0) {
-				s.yaw = Mth.wrapDegrees(s.yaw + Mth.wrapDegrees(s.target - s.yaw) / s.steps);
-				s.pitch += (s.pitchTarget - s.pitch) / s.steps;
-				s.roll += (s.rollTarget - s.roll) / s.steps;
+				s.rot.slerp(s.target, 1f / s.steps).normalize();
 				s.steps--;
 			}
 		}

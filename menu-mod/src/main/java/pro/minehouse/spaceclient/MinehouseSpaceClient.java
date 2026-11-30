@@ -42,18 +42,15 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 	 * seconds (ship-N.png), every third from behind, while that server flies the player round.
 	 */
 	private static void demo() {
-		// The pilot's course: forward while looking right a while (the nose follows), nose down, then up,
-		// then sliding right and a roll to the left.
+		// The pilot's course: forward turning right a while, a whole loop up, a barrel roll to the
+		// left, then sliding right while turning back.
 		ShipClient.demoControls = t -> {
-			int phase = t % 200;
-			float look = phase >= 20 && phase < 60 ? 25 : phase >= 70 && phase < 100 ? -20 : 0;
-			boolean rolling = phase >= 120 && phase < 170;
-			float roll = rolling && phase < 140 ? -2f : 0;
-			net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-			if (mc.player != null && phase >= 50 && phase < 110) {
-				mc.player.setYRot(mc.player.getYRot() + 1.5f);
-			}
-			return new ShipPhysics.Controls(phase < 120, false, false, phase >= 120 && phase < 160, false, false, Float.NaN, look, roll, rolling);
+			int phase = t % 260;
+			boolean forward = phase < 200;
+			float yaw = phase >= 20 && phase < 50 ? 2f : phase >= 200 && phase < 230 ? -2f : 0;
+			float pitch = phase >= 60 && phase < 120 ? -6f : 0;
+			float roll = phase >= 140 && phase < 200 ? -6f : 0;
+			return new ShipPhysics.Controls(forward, false, false, phase >= 200, false, false, yaw, pitch, roll);
 		};
 		int[] ticks = { 0 };
 		int[] shots = { 0 };

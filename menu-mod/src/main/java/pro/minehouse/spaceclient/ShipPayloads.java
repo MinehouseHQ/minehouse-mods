@@ -65,19 +65,20 @@ public final class ShipPayloads {
 	}
 
 	/**
-	 * The ship's whole turn (see {@link ShipPhysics}): yaw, pitch and roll in degrees, and its front in
-	 * ship space, which pitch and roll go about. Sent instead of {@link Turn} to clients that know it.
+	 * The ship's whole turn (see {@link ShipPhysics}): the quaternion from ship space to the world, and
+	 * its front in ship space. Sent instead of {@link Turn} to clients that know it.
 	 */
-	public record Pose(int id, float yaw, float pitch, float roll, int frontX, int frontZ) implements CustomPacketPayload {
-		public static final Type<Pose> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "ship_pose"));
+	public record Pose(int id, float qx, float qy, float qz, float qw, int frontX, int frontZ) implements CustomPacketPayload {
+		public static final Type<Pose> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "ship_orient"));
 		public static final StreamCodec<FriendlyByteBuf, Pose> CODEC = StreamCodec.of((buf, p) -> {
 			buf.writeVarInt(p.id);
-			buf.writeFloat(p.yaw);
-			buf.writeFloat(p.pitch);
-			buf.writeFloat(p.roll);
+			buf.writeFloat(p.qx);
+			buf.writeFloat(p.qy);
+			buf.writeFloat(p.qz);
+			buf.writeFloat(p.qw);
 			buf.writeByte(p.frontX);
 			buf.writeByte(p.frontZ);
-		}, buf -> new Pose(buf.readVarInt(), buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readByte(), buf.readByte()));
+		}, buf -> new Pose(buf.readVarInt(), buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readByte(), buf.readByte()));
 
 		@Override
 		public Type<Pose> type() {
@@ -91,8 +92,8 @@ public final class ShipPayloads {
 	 * {@code id} -1: you no longer fly anything.
 	 */
 	public record Pilot(int id, int seat, float seatX, float seatY, float seatZ, float power, int frontX, int frontZ,
-			double x, double y, double z, float yaw, float pitch, float roll) implements CustomPacketPayload {
-		public static final Type<Pilot> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "ship_pilot"));
+			double x, double y, double z, float qx, float qy, float qz, float qw) implements CustomPacketPayload {
+		public static final Type<Pilot> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "ship_pilot_6dof"));
 		public static final StreamCodec<FriendlyByteBuf, Pilot> CODEC = StreamCodec.of((buf, p) -> {
 			buf.writeVarInt(p.id);
 			buf.writeVarInt(p.seat);
@@ -105,12 +106,13 @@ public final class ShipPayloads {
 			buf.writeDouble(p.x);
 			buf.writeDouble(p.y);
 			buf.writeDouble(p.z);
-			buf.writeFloat(p.yaw);
-			buf.writeFloat(p.pitch);
-			buf.writeFloat(p.roll);
+			buf.writeFloat(p.qx);
+			buf.writeFloat(p.qy);
+			buf.writeFloat(p.qz);
+			buf.writeFloat(p.qw);
 		}, buf -> new Pilot(buf.readVarInt(), buf.readVarInt(), buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat(),
 				buf.readByte(), buf.readByte(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readFloat(), buf.readFloat(),
-				buf.readFloat()));
+				buf.readFloat(), buf.readFloat()));
 
 		@Override
 		public Type<Pilot> type() {
@@ -119,18 +121,19 @@ public final class ShipPayloads {
 	}
 
 	/** The server did not take the pilot's last move (too fast, into blocks): the ship is here. */
-	public record Correct(int id, double x, double y, double z, float yaw, float pitch, float roll) implements CustomPacketPayload {
-		public static final Type<Correct> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "ship_correct"));
+	public record Correct(int id, double x, double y, double z, float qx, float qy, float qz, float qw) implements CustomPacketPayload {
+		public static final Type<Correct> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "ship_correct_6dof"));
 		public static final StreamCodec<FriendlyByteBuf, Correct> CODEC = StreamCodec.of((buf, c) -> {
 			buf.writeVarInt(c.id);
 			buf.writeDouble(c.x);
 			buf.writeDouble(c.y);
 			buf.writeDouble(c.z);
-			buf.writeFloat(c.yaw);
-			buf.writeFloat(c.pitch);
-			buf.writeFloat(c.roll);
+			buf.writeFloat(c.qx);
+			buf.writeFloat(c.qy);
+			buf.writeFloat(c.qz);
+			buf.writeFloat(c.qw);
 		}, buf -> new Correct(buf.readVarInt(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readFloat(), buf.readFloat(),
-				buf.readFloat()));
+				buf.readFloat(), buf.readFloat()));
 
 		@Override
 		public Type<Correct> type() {
@@ -139,18 +142,19 @@ public final class ShipPayloads {
 	}
 
 	/** From the pilot's client: where it moved the ship this tick. */
-	public record Control(int id, double x, double y, double z, float yaw, float pitch, float roll) implements CustomPacketPayload {
-		public static final Type<Control> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "ship_control"));
+	public record Control(int id, double x, double y, double z, float qx, float qy, float qz, float qw) implements CustomPacketPayload {
+		public static final Type<Control> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "ship_control_6dof"));
 		public static final StreamCodec<FriendlyByteBuf, Control> CODEC = StreamCodec.of((buf, c) -> {
 			buf.writeVarInt(c.id);
 			buf.writeDouble(c.x);
 			buf.writeDouble(c.y);
 			buf.writeDouble(c.z);
-			buf.writeFloat(c.yaw);
-			buf.writeFloat(c.pitch);
-			buf.writeFloat(c.roll);
+			buf.writeFloat(c.qx);
+			buf.writeFloat(c.qy);
+			buf.writeFloat(c.qz);
+			buf.writeFloat(c.qw);
 		}, buf -> new Control(buf.readVarInt(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readFloat(), buf.readFloat(),
-				buf.readFloat()));
+				buf.readFloat(), buf.readFloat()));
 
 		@Override
 		public Type<Control> type() {
