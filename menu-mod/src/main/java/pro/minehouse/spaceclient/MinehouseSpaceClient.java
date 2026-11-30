@@ -25,11 +25,13 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 		LiftClient.register();
 		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.GlueBoxes.TYPE, (payload, context) -> GlueClient.receive(payload));
 		ClientTickEvents.END_CLIENT_TICK.register(GlueClient::tick);
+		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Lod.TYPE, (payload, context) -> SpaceLodClient.receive(payload));
 		LevelRenderEvents.COLLECT_SUBMITS.register(GlueClient::submit);
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
 			ShipClient.clear();
 			LiftClient.clear();
 			GlueClient.clear();
+			SpaceLodClient.clear();
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(ShipClient::tick);
 		LevelRenderEvents.COLLECT_SUBMITS.register(ShipClient::submit);

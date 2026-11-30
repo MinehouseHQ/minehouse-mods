@@ -60,6 +60,11 @@ final class MoonLod {
 
 	/** Draws the columns whose real blocks are not drawn; {@code cam} the eye. */
 	static void draw(PoseStack.Pose pose, VertexConsumer vc, Vec3 cam) {
+		// What the server sent of the real blocks (built ones too) beats working the ground out here.
+		if (SpaceLodClient.has()) {
+			SpaceLodClient.draw(pose, vc, cam);
+			return;
+		}
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.levelRenderer == null) {
 			return;

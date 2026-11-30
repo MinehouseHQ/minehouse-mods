@@ -232,6 +232,24 @@ public final class ShipPayloads {
 		}
 	}
 
+	/**
+	 * The planets from afar (SpaceLod): sections ({@code SectionPos} longs) and 64 voxels each (the client's
+	 * Block.getId of the voxel's main state + 1, 0 for nothing; all 0: the section is gone). {@code reset}: forget what was sent before.
+	 */
+	public record Lod(boolean reset, long[] sections, int[] colours) implements CustomPacketPayload {
+		public static final Type<Lod> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "lod"));
+		public static final StreamCodec<FriendlyByteBuf, Lod> CODEC = StreamCodec.of((buf, l) -> {
+			buf.writeBoolean(l.reset);
+			buf.writeLongArray(l.sections);
+			buf.writeVarIntArray(l.colours);
+		}, buf -> new Lod(buf.readBoolean(), buf.readLongArray(), buf.readVarIntArray()));
+
+		@Override
+		public Type<Lod> type() {
+			return TYPE;
+		}
+	}
+
 	static void register() {
 		PayloadTypeRegistry.clientboundPlay().register(Shape.TYPE, Shape.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Turn.TYPE, Turn.CODEC);
@@ -241,6 +259,7 @@ public final class ShipPayloads {
 		PayloadTypeRegistry.clientboundPlay().register(Correct.TYPE, Correct.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Lifts.TYPE, Lifts.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(GlueBoxes.TYPE, GlueBoxes.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Lod.TYPE, Lod.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(GlueRemove.TYPE, GlueRemove.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(LiftSpeed.TYPE, LiftSpeed.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Control.TYPE, Control.CODEC);
