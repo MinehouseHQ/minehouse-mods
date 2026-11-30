@@ -24,7 +24,7 @@ import net.minecraft.world.phys.Vec3;
 
 /**
  * A player carrying their pet (pet wheel «Взять на руки», cosmetics-mod {@code PetHold}), held like a
- * cargo in Deep Rock Galactic: both arms straight out, the pet in front of the chest.
+ * cargo in Deep Rock Galactic: both arms straight out, the pet in front of the chest, facing its owner.
  *
  * <p>The server moves the pet after the owner once a tick, a ping behind; with {@code pet_carry_at}
  * we draw the pet's display ourselves every frame from where the player is drawn, so it sits in the
@@ -80,13 +80,13 @@ public final class PetCarry {
 	}
 
 	/**
-	 * Your own pet in first person, in camera space: {@code VIEW_AHEAD + VIEW_AHEAD_PER_HEIGHT * height}
-	 * ahead of the eye (a bigger pet further off, so any pet fills the lower part of the screen
-	 * and stays under the crosshair), its bottom {@code VIEW_BOTTOM} of that distance below the eye line (on the hands).
+	 * Your own pet in first person, as big as in the world, close in front of you and facing you:
+	 * its middle {@code VIEW_AHEAD + VIEW_AHEAD_PER_HEIGHT * height} ahead of the eye and its top
+	 * {@code VIEW_TOP} of that below the eye line, so the hands at its sides sink into it.
 	 */
-	private static final float VIEW_AHEAD = .45F, VIEW_AHEAD_PER_HEIGHT = 1.7F, VIEW_BOTTOM = .6F;
+	private static final float VIEW_AHEAD = .6F, VIEW_AHEAD_PER_HEIGHT = .4F, VIEW_TOP = .05F;
 	/** The first-person arms (two-handed map hands): down, ahead and tilted under the pet. */
-	public static final float ARMS_Y = .1F, ARMS_Z = -.72F, ARMS_TILT = 0, ARMS_IN = .12F;
+	public static final float ARMS_Y = .1F, ARMS_Z = -.72F, ARMS_TILT = 0, ARMS_IN = .06F;
 	/** The camera's pitch moves the held pet only this much, so looking down doesn't push it into the ground. */
 	private static final float VIEW_PITCH = .5F;
 
@@ -161,39 +161,38 @@ public final class PetCarry {
 	/** Draws a carried pet's display in its owner's hands this frame instead of at the server's spot. */
 	public static void place(Display.ItemDisplay display, ItemDisplayEntityRenderState state, float partialTick) {
 		CarryAtPayload c = byDisplay.get(display.getId());
-		if (c == null) {
-			return;
-		}
-		Player owner = owner(c);
+		Player owner = c == null ? null : owner(c);
 		if (owner == null) {
 			return;
 		}
 		Vec3 pos;
 		float yaw;
+		float half = c.height() / 2;
 		if (firstPerson(owner)) {
 			Vec3 eye = owner.getEyePosition(partialTick);
 			yaw = owner.getViewYRot(partialTick);
 			float pitch = Mth.clamp(owner.getViewXRot(partialTick), -60, 80) * VIEW_PITCH;
 			float ahead = VIEW_AHEAD + VIEW_AHEAD_PER_HEIGHT * c.height();
-			float down = VIEW_BOTTOM * ahead - c.height() / 2;
+			float down = VIEW_TOP * ahead + half;
 			// Camera space (ahead, down) turned by the softened pitch, then by the yaw.
 			double p = Math.toRadians(pitch);
 			double horiz = ahead * Math.cos(p) - down * Math.sin(p);
 			double vert = -ahead * Math.sin(p) - down * Math.cos(p);
 			double y = Math.toRadians(yaw);
-			pos = new Vec3(eye.x - Math.sin(y) * horiz, eye.y + vert - c.height() / 2, eye.z + Math.cos(y) * horiz);
+			pos = new Vec3(eye.x - Math.sin(y) * horiz, eye.y + vert - half, eye.z + Math.cos(y) * horiz);
 		} else {
 			Vec3 feet = owner.getPosition(partialTick);
 			// The head's yaw: the body is drawn turned with it ({@link #extract}).
 			yaw = Mth.rotLerp(partialTick, owner.yHeadRotO, owner.yHeadRot);
 			double y = Math.toRadians(yaw);
-			double up = (owner.isCrouching() ? c.crouching() : c.chest()) - c.height() / 2;
+			double up = (owner.isCrouching() ? c.crouching() : c.chest()) - half;
 			pos = new Vec3(feet.x - Math.sin(y) * c.forward(), feet.y + up, feet.z + Math.cos(y) * c.forward());
 		}
 		state.x = pos.x;
 		state.y = pos.y;
 		state.z = pos.z;
-		state.entityYRot = yaw;
+		// Held facing its owner.
+		state.entityYRot = yaw + 180;
 	}
 
 	/** How far up the first-person arms turn, degrees, to stay under the pet that only half follows the pitch. */
