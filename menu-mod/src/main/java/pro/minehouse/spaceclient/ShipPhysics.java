@@ -31,8 +31,10 @@ public final class ShipPhysics {
 	public static final double DRAG = 0.96;
 	/** The planet's pull, blocks/tick² (Timur 30.11: a ship must not just hang in the air). Space will have none. */
 	public static final double GRAVITY = 0.02;
-	/** Space: no pull, and a ship keeps its speed far longer (it drifts on, like in Outer Wilds). */
-	public static final double SPACE_DRAG = 0.992;
+	/** Space: no pull and no drag, a ship keeps its speed (it drifts on, like in Outer Wilds) until you brake. */
+	public static final double SPACE_DRAG = 1.0;
+	/** How far under the ship we look for ground it stands on. */
+	private static final double GROUND_PROBE = 0.05;
 	/** The Moon pulls about half as hard. */
 	public static final double MOON_GRAVITY = 0.01;
 	/** Rider feet sit this far under their seat (a player's vehicle attachment). */
@@ -95,8 +97,14 @@ public final class ShipPhysics {
 	 * and its front ({@code turnRoll}, positive right side down).
 	 */
 	public record Controls(boolean forward, boolean back, boolean left, boolean right, boolean up, boolean down,
-			float turnYaw, float turnPitch, float turnRoll) {
-		public static final Controls NONE = new Controls(false, false, false, false, false, false, 0, 0, 0);
+			float turnYaw, float turnPitch, float turnRoll, boolean match) {
+		public static final Controls NONE = new Controls(false, false, false, false, false, false, 0, 0, 0, false);
+
+		/** Without "match velocity" held. */
+		public Controls(boolean forward, boolean back, boolean left, boolean right, boolean up, boolean down, float turnYaw, float turnPitch,
+				float turnRoll) {
+			this(forward, back, left, right, up, down, turnYaw, turnPitch, turnRoll, false);
+		}
 	}
 
 	/** Which way the nose points, level, as a player's yaw (0 south, 90 west). */
@@ -304,6 +312,15 @@ public final class ShipPhysics {
 		if (!piloted) {
 			c = Controls.NONE;
 		}
+		// Standing on the ground (Timur 30.11, like Outer Wilds: «чтобы взлетел, надо зажать пробел»): the ship
+		// sits on it and goes nowhere, whatever else is pressed, until thrust up lifts it off.
+		boolean grounded = s.gravity > 0 && s.velocity.dot(s.down) >= -1.0e-3
+				&& !fits.fits(s.pos.add(s.down.scale(GROUND_PROBE)), s.rot);
+		if (grounded && !c.up()) {
+			s.velocity = Vec3.ZERO;
+			s.spin.zero();
+			return;
+		}
 
 		// Turn: the ship's turning follows the mouse, with weight.
 		float maxSpin = maxSpin(power), follow = spinFollow(power);
@@ -332,6 +349,12 @@ public final class ShipPhysics {
 		// Gravity pulls it down: holding height takes thrust up (jump), like a real ship.
 		Vec3 v = s.velocity.scale(piloted ? s.drag : s.gravity == 0 ? s.drag : 0.8).add(thrust.x + s.down.x * s.gravity,
 				thrust.y + s.down.y * s.gravity, thrust.z + s.down.z * s.gravity);
+		if (c.match()) {
+			// "Match velocity" (Outer Wilds): the thrusters brake the ship to a stop against the planet (or space)
+			// as hard as they can, on top of whatever else is pressed.
+			double brake = accel * 1.5;
+			v = v.length() <= brake ? Vec3.ZERO : v.subtract(v.normalize().scale(brake));
+		}
 		double max = maxSpeed(power);
 		if (v.length() > max) {
 			v = v.normalize().scale(max);

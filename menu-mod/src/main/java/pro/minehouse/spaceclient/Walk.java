@@ -10,6 +10,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
@@ -54,9 +55,9 @@ public final class Walk {
 		return level != null && "minehouse-space:space".equals(level.dimension().identifier().toString());
 	}
 
-	/** The player's face (VANILLA for anything else). */
+	/** The face of a player or a mob (VANILLA for anything else). */
 	public static int face(Entity e) {
-		if (!(e instanceof Player)) {
+		if (!(e instanceof LivingEntity)) {
 			return VANILLA;
 		}
 		return ((Faced) e).minehouseSpace$face() - 1;
@@ -115,10 +116,10 @@ public final class Walk {
 	}
 
 	/**
-	 * Once a tick for every player, before they move: works out their face; if it changed, lays their box
-	 * along it and (for the player this side moves) keeps them looking the same way in the world.
+	 * Once a tick for every player and mob, before they move: works out their face; if it changed, lays their
+	 * box along it and (for whoever this side moves) keeps them looking the same way in the world.
 	 */
-	public static void update(Player p) {
+	public static void update(LivingEntity p) {
 		int was = face(p);
 		int now = faceAt(p.level(), p.position(), was);
 		if (now == was) {
@@ -217,6 +218,47 @@ public final class Walk {
 		FLOWN.put(p, toWorld(f, next));
 		p.setDeltaMovement(toWorld(f, next));
 		p.resetFallDistance();
+	}
+
+	/** What a mob on a side is doing ({@link #wander}): walking yaw (NaN standing) and ticks left. */
+	private static final java.util.Map<Mob, float[]> WANDER = new java.util.WeakHashMap<>();
+
+	/**
+	 * A mob's mind on a planet's side (Timur 30.11: «мобы боком стоят ... а должны поворачиваться»): vanilla's
+	 * goals and paths think in the world's up, so on a side they would walk into the air. Here it idles and
+	 * strolls about in the face's frame instead (turning, walking a few seconds, jumping onto a block in the
+	 * way), a little faster when hurt. On the top face vanilla's own mind runs as at home.
+	 */
+	public static void wander(Mob m, int f) {
+		m.getNavigation().stop();
+		float[] w = WANDER.computeIfAbsent(m, k -> new float[] { Float.NaN, 0 });
+		var r = m.getRandom();
+		boolean scared = m.hurtTime > 0;
+		if (scared && Float.isNaN(w[0])) {
+			w[1] = 0;
+		}
+		if (--w[1] <= 0) {
+			if (scared || r.nextInt(3) == 0) {
+				w[0] = r.nextFloat() * 360f - 180f;
+				w[1] = scared ? 30 + r.nextInt(30) : 40 + r.nextInt(60);
+			} else {
+				w[0] = Float.NaN;
+				w[1] = 60 + r.nextInt(120);
+			}
+		}
+		m.setXxa(0);
+		m.setYya(0);
+		if (f == FLOAT || Float.isNaN(w[0])) {
+			m.setSpeed(0);
+			m.setJumping(false);
+			return;
+		}
+		// Ease round to the way it is going, as vanilla's body control does.
+		float yaw = Mth.approachDegrees(m.getYRot(), w[0], 12f);
+		m.setYRot(yaw);
+		m.setYHeadRot(yaw);
+		m.setSpeed((float) m.getAttributeValue(Attributes.MOVEMENT_SPEED) * (scared ? 1.25f : 1f));
+		m.setJumping(m.horizontalCollision && m.onGround());
 	}
 
 	/** Forgets the flight once the player stops flying or leaves the faces. */

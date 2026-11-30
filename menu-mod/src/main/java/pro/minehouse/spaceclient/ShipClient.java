@@ -117,6 +117,8 @@ public final class ShipClient {
 	/** Eye height of the pilot, in ship space above where they stand. */
 	private static final double EYE = 1.62;
 	static net.minecraft.client.KeyMapping rollKey;
+	/** Held: brake to a stop, like Outer Wilds' "match velocity". */
+	static net.minecraft.client.KeyMapping matchKey;
 	/** The selftest's set course instead of the keys, by tick. */
 	static java.util.function.IntFunction<ShipPhysics.Controls> demoControls;
 	private static int predictTicks;
@@ -209,7 +211,8 @@ public final class ShipClient {
 			c = demoControls.apply(++predictTicks);
 		} else {
 			net.minecraft.world.entity.player.Input in = mc.player.input.keyPresses;
-			c = new ShipPhysics.Controls(in.forward(), in.backward(), in.left(), in.right(), in.jump(), in.sprint(), turnYaw, turnPitch, turnRoll);
+			c = new ShipPhysics.Controls(in.forward(), in.backward(), in.left(), in.right(), in.jump(), in.sprint(), turnYaw, turnPitch, turnRoll,
+					matchKey != null && matchKey.isDown());
 		}
 		turnYaw = turnPitch = turnRoll = 0;
 		// Space has no pull, the Moon pulls lightly and is a cube (as the server has it).

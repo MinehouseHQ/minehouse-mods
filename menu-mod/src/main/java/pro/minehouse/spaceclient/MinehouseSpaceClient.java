@@ -19,6 +19,8 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Correct.TYPE, (payload, context) -> ShipClient.receive(payload));
 		ShipClient.rollKey = net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.registerKeyMapping(new net.minecraft.client.KeyMapping(
 				"key.minehouse.ship_roll", com.mojang.blaze3d.platform.InputConstants.KEY_R, pro.minehouse.menu.wardrobe.Wardrobe.CATEGORY));
+		ShipClient.matchKey = net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.registerKeyMapping(new net.minecraft.client.KeyMapping(
+				"key.minehouse.ship_match", com.mojang.blaze3d.platform.InputConstants.KEY_X, pro.minehouse.menu.wardrobe.Wardrobe.CATEGORY));
 		ClientTickEvents.START_CLIENT_TICK.register(ShipClient::predict);
 		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Lifts.TYPE, (payload, context) -> LiftClient.receive(payload));
 		ClientTickEvents.START_CLIENT_TICK.register(LiftClient::tick);
@@ -36,7 +38,9 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(ShipClient::tick);
 		LevelRenderEvents.COLLECT_SUBMITS.register(ShipClient::submit);
 		LevelRenderEvents.COLLECT_SUBMITS.register(SpaceSky::submit);
-		if ("walk".equals(System.getProperty("minehouse.selftest")) || "fly".equals(System.getProperty("minehouse.selftest"))) {
+		LevelRenderEvents.COLLECT_SUBMITS.register(LiftClient::submit);
+		if ("walk".equals(System.getProperty("minehouse.selftest")) || "fly".equals(System.getProperty("minehouse.selftest"))
+				|| "look".equals(System.getProperty("minehouse.selftest"))) {
 			walkDemo();
 		}
 		if ("ship".equals(System.getProperty("minehouse.selftest")) || "space".equals(System.getProperty("minehouse.selftest"))) {
@@ -69,7 +73,9 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 			}
 			int n = ++t[0];
 			int face = Walk.face(pl);
-			boolean walking = n > 60 && n < 900;
+			// -Pselftest=look: stands still on the side (to look at what the server put round them, runShipDemo -Pdemo=walk-things).
+			boolean look = "look".equals(System.getProperty("minehouse.selftest"));
+			boolean walking = !look && n > 60 && n < 900;
 			// -Pselftest=fly: creative flight up off the side, along it, then down onto it again.
 			boolean fly = "fly".equals(System.getProperty("minehouse.selftest"));
 			if (fly && n == 60) {
@@ -83,9 +89,9 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 			client.options.keyShift.setDown(fly && n > 200 && n < 300);
 			if (n == 60) {
 				pl.setYRot(180);
-				pl.setXRot(15);
+				pl.setXRot(look ? 30 : 15);
 			}
-			client.options.setCameraType(n % 600 < 450 ? net.minecraft.client.CameraType.THIRD_PERSON_BACK : net.minecraft.client.CameraType.FIRST_PERSON);
+			client.options.setCameraType(look ? (n < 500 ? net.minecraft.client.CameraType.FIRST_PERSON : net.minecraft.client.CameraType.THIRD_PERSON_BACK) : n % 600 < 450 ? net.minecraft.client.CameraType.THIRD_PERSON_BACK : net.minecraft.client.CameraType.FIRST_PERSON);
 			if (n % 10 == 0) {
 				org.slf4j.LoggerFactory.getLogger("minehouse-space-client").info("Walk {}: flying {}, face {}, at {}, ground {}, yaw {}, pitch {}, eye {}, camera {} {}, box {}", n, pl.getAbilities().flying, face,
 						pl.position(), pl.onGround(), pl.getYRot(), pl.getXRot(), pl.getEyePosition(), client.gameRenderer.mainCamera().position(),
@@ -103,7 +109,8 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 			float yaw = phase >= 20 && phase < 50 ? 2f : phase >= 200 && phase < 230 ? -2f : 0;
 			float pitch = phase >= 60 && phase < 120 ? -6f : 0;
 			float roll = phase >= 140 && phase < 200 ? -6f : 0;
-			return new ShipPhysics.Controls(forward, false, false, phase >= 200, false, false, yaw, pitch, roll);
+			// Off the ground first: a grounded ship goes nowhere until thrust up (like Outer Wilds).
+			return new ShipPhysics.Controls(forward, false, false, phase >= 200, t < 30, false, yaw, pitch, roll);
 		};
 		if ("space".equals(System.getProperty("minehouse.selftest"))) {
 			// With space-mod's ./gradlew runShipDemo -Pdemo=space: straight up out of the Overworld, then the server's course.

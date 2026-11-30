@@ -2,7 +2,24 @@
   "required": true,
   "package": "pro.minehouse.spaceclient.mixin",
   "compatibilityLevel": "JAVA_25",
-  "client": ["WalkEntityMixin", "WalkLivingMixin", "WalkPlayerMixin", "WalkCameraMixin", "WalkLocalPlayerMixin", "WalkViewBlockMixin", "ShipCameraMixin", "ShipDisplayMixin", "ShipMouseMixin", "ShipRiderMixin", "GlueAttackMixin", "ShipTiltStateMixin", "ShipTiltRendererMixin"],
+  "client": [
+    "WalkEntityMixin",
+    "WalkLivingMixin",
+    "WalkPlayerMixin",
+    "WalkCameraMixin",
+    "WalkLocalPlayerMixin",
+    "WalkViewBlockMixin",
+    "ShipCameraMixin",
+    "ShipDisplayMixin",
+    "ShipMouseMixin",
+    "ShipRiderMixin",
+    "GlueAttackMixin",
+    "ShipTiltStateMixin",
+    "ShipTiltRendererMixin",
+    "FaceBlockStateMixin",
+    "FacePlaceMixin",
+    "FaceBlockRenderMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

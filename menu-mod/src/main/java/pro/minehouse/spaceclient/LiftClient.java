@@ -15,7 +15,9 @@ import net.minecraft.world.phys.Vec3;
  * Gravity lifts of the Space mod, moved on this client so they carry you without lag: the server
  * says where they are, which way they point, how long and how fast ({@link ShipPayloads.Lifts},
  * once a second) and leaves the push to us ({@link LiftPhysics}, the same as the server's).
- * Right click on a lift with an empty hand opens its speed slider ({@link LiftScreen}).
+ * Right click on a lift with an empty hand opens its speed slider ({@link LiftScreen}). Its column is drawn
+ * here as glowing rings that run the way it carries you, like the gravity lifts in Outer Wilds (Timur 30.11:
+ * «надо убрать частицы и сделать чтобы шли кольца»); the server's particles are only for clients without the mod.
  */
 public final class LiftClient {
 	private static long[] pos = new long[0];
@@ -96,5 +98,68 @@ public final class LiftClient {
 			player.resetFallDistance();
 			return;
 		}
+	}
+
+	/** Blocks between rings, and how fast they run at speed 1 (blocks a tick). */
+	private static final double RING_GAP = 1.6, RING_RUN = 0.12;
+	private static final float RING_IN = 0.52f, RING_OUT = 0.68f;
+	private static final int RING_SEGMENTS = 28;
+
+	/** Every frame: the rings of the lifts near the camera. */
+	static void submit(net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext ctx) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.level == null || pos.length == 0) {
+			return;
+		}
+		Vec3 cam = mc.gameRenderer.mainCamera().position();
+		double time = mc.level.getGameTime() + mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+		ctx.submitNodeCollector().submitCustomGeometry(ctx.poseStack(), net.minecraft.client.renderer.rendertype.RenderTypes.lightning(), (p, vc) -> {
+			for (int i = 0; i < pos.length && i < lengths.length && i < dirs.length && i < speeds.length; i++) {
+				BlockPos base = BlockPos.of(pos[i]);
+				if (base.distToCenterSqr(cam) > 128 * 128 || speeds[i] == 0) {
+					continue;
+				}
+				Direction dir = Direction.from3DDataValue(dirs[i]);
+				Vec3 o = LiftPhysics.origin(base).subtract(cam);
+				Vec3 d = new Vec3(dir.getStepX(), dir.getStepY(), dir.getStepZ());
+				Vec3 u = dir.getAxis() == Direction.Axis.Y ? new Vec3(1, 0, 0) : new Vec3(0, 1, 0);
+				Vec3 w = d.cross(u);
+				double h = Math.max(1, lengths[i] - 0.5);
+				// Pushing: pale violet rings rising; pulling: pink, running back down.
+				int rgb = speeds[i] > 0 ? 0xB49CFF : 0xFF8CD2;
+				double run = (time * RING_RUN * Math.abs(speeds[i])) % RING_GAP;
+				for (double t = run; t < h; t += RING_GAP) {
+					double along = 0.5 + (speeds[i] > 0 ? t : h - t);
+					// Faint as it comes out of the block and as it nears the end of the column.
+					double fade = Math.min(1, Math.min((along - 0.5) / 1.2, (h + 0.5 - along) / 1.5));
+					if (fade <= 0) {
+						continue;
+					}
+					ring(p, vc, o.add(d.scale(along)), u, w, rgb, (int) (fade * 150));
+				}
+			}
+		});
+	}
+
+	private static void ring(com.mojang.blaze3d.vertex.PoseStack.Pose p, com.mojang.blaze3d.vertex.VertexConsumer vc, Vec3 c, Vec3 u, Vec3 w, int rgb, int alpha) {
+		int argb = alpha << 24 | rgb;
+		for (int k = 0; k < RING_SEGMENTS; k++) {
+			double a0 = k * Math.PI * 2 / RING_SEGMENTS, a1 = (k + 1) * Math.PI * 2 / RING_SEGMENTS;
+			Vec3 r0 = u.scale(Math.cos(a0)).add(w.scale(Math.sin(a0))), r1 = u.scale(Math.cos(a1)).add(w.scale(Math.sin(a1)));
+			Vec3 i0 = c.add(r0.scale(RING_IN)), o0 = c.add(r0.scale(RING_OUT)), o1 = c.add(r1.scale(RING_OUT)), i1 = c.add(r1.scale(RING_IN));
+			// Both sides, so it shows from above and below.
+			put(p, vc, i0, argb);
+			put(p, vc, o0, argb);
+			put(p, vc, o1, argb);
+			put(p, vc, i1, argb);
+			put(p, vc, i1, argb);
+			put(p, vc, o1, argb);
+			put(p, vc, o0, argb);
+			put(p, vc, i0, argb);
+		}
+	}
+
+	private static void put(com.mojang.blaze3d.vertex.PoseStack.Pose p, com.mojang.blaze3d.vertex.VertexConsumer vc, Vec3 v, int argb) {
+		vc.addVertex(p, (float) v.x, (float) v.y, (float) v.z).setColor(argb);
 	}
 }

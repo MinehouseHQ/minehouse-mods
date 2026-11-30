@@ -11,7 +11,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 import pro.minehouse.spaceclient.Walk;
 
-/** Walking, jumping and floating on a planet's side, in its frame ({@link Walk#travel}). */
+/** Walking, jumping and floating on a planet's side, in its frame ({@link Walk#travel}), for players and mobs. */
 @Mixin(LivingEntity.class)
 abstract class WalkLivingMixin implements Walk.LivingEntityJumping {
 	@Shadow
@@ -23,6 +23,24 @@ abstract class WalkLivingMixin implements Walk.LivingEntityJumping {
 	@Override
 	public boolean minehouseSpace$jumping() {
 		return jumping;
+	}
+
+	/** Mobs work out their face every tick as players do (players in their own tick, {@code WalkPlayerMixin}). */
+	@Inject(method = "tick", at = @At("HEAD"))
+	private void minehouseSpace$face(CallbackInfo ci) {
+		LivingEntity self = (LivingEntity) (Object) this;
+		if (!(self instanceof net.minecraft.world.entity.player.Player)) {
+			Walk.update(self);
+		}
+	}
+
+	/** A mob on a side faces the way it looks: vanilla turns its body by how it moved in the world's x and z. */
+	@Inject(method = "tick", at = @At("RETURN"))
+	private void minehouseSpace$body(CallbackInfo ci) {
+		LivingEntity self = (LivingEntity) (Object) this;
+		if (!(self instanceof net.minecraft.world.entity.player.Player) && Walk.turned(self)) {
+			self.setYBodyRot(self.getYHeadRot());
+		}
 	}
 
 	@Inject(method = "travel", at = @At("HEAD"), cancellable = true)
