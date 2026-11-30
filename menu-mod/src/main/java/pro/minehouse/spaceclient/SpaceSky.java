@@ -70,37 +70,49 @@ public final class SpaceSky {
 		}
 		Vec3 cam = mc.gameRenderer.mainCamera().position();
 		float reach = reach(mc);
-		// The Moon's real blocks are there within sight: the picture only past them, where its chunks are not drawn.
+		// Near enough that all of the Moon is in front of the far plane (4 × sight): its relief at its real place
+		// wherever its chunks are not drawn (MoonLod; Timur 30.11: «может мы реальные LOD сделаем»), handing over
+		// to the blocks chunk by chunk. Further: the picture, pulled in to reach.
 		double sight = mc.options.getEffectiveRenderDistance() * 16;
 		Vec3 m = MOON.subtract(cam);
-		boolean moonFar = Math.max(Math.abs(m.x), Math.max(Math.abs(m.y), Math.abs(m.z))) - MOON_HALF - 20 > sight * 0.85;
+		boolean lod = m.length() + (MOON_HALF + MoonLod.RELIEF) * 1.75 < sight * 3.8;
+		Vec3 eye = lod ? cam : null;
 		ctx.submitNodeCollector().submitCustomGeometry(ctx.poseStack(), RenderTypes.debugQuads(), (p, vc) -> {
-			stars(p, vc, reach);
-			sun(p, vc, reach);
 			// debugQuads sorts its quads far to near before drawing (sortOnUpload) and writes no depth: the
 			// planets go nearer than the stars and the sun, or the stars are drawn over them (Timur 30.11).
+			// The Moon's relief can stand further off than they are: then what is behind it is left out.
+			stars(p, vc, reach, eye);
+			sun(p, vc, reach, eye);
 			float planets = reach * 0.92f;
-			cube(p, vc, HOME.subtract(cam), HOME_HALF, planets, true, 24);
-			if (moonFar) {
-				cube(p, vc, m, MOON_HALF, planets * 0.99f, false, 16);
+			cube(p, vc, HOME.subtract(cam), HOME_HALF, planets, true, 24, eye);
+			if (lod) {
+				MoonLod.draw(p, vc, cam);
+			} else {
+				cube(p, vc, m, MOON_HALF, planets * 0.99f, false, 16, null);
 			}
 		});
 	}
 
 	// ------------------------------------------------------------------ stars and the sun
 
-	private static void stars(PoseStack.Pose p, VertexConsumer vc, float reach) {
+	private static void stars(PoseStack.Pose p, VertexConsumer vc, float reach, Vec3 moonEye) {
 		float d = reach * 0.98f;
 		for (int i = 0; i < STARS; i++) {
 			int o = i * 6;
+			if (moonEye != null && MoonLod.hides(moonEye, STAR[o], STAR[o + 1], STAR[o + 2])) {
+				continue;
+			}
 			float b = STAR[o + 4], warm = STAR[o + 5];
 			float r = b * (0.85f + 0.15f * Math.max(0, warm)), g = b * 0.9f, bl = b * (0.85f + 0.15f * Math.max(0, -warm));
 			billboard(p, vc, STAR[o], STAR[o + 1], STAR[o + 2], STAR[o + 3], d, r, g, bl, 1f);
 		}
 	}
 
-	private static void sun(PoseStack.Pose p, VertexConsumer vc, float reach) {
+	private static void sun(PoseStack.Pose p, VertexConsumer vc, float reach, Vec3 moonEye) {
 		float d = reach * 0.97f;
+		if (moonEye != null && MoonLod.hides(moonEye, SUN.x, SUN.y, SUN.z)) {
+			return;
+		}
 		float x = (float) SUN.x, y = (float) SUN.y, z = (float) SUN.z;
 		// the disc, then a glow fading out round it
 		disc(p, vc, x, y, z, 0f, 0.022f, d, 1f, 0.98f, 0.9f, 1f, 1f);
@@ -176,7 +188,7 @@ public final class SpaceSky {
 	 * squares a face, the Overworld's colours ({@code home}) or the Moon's, each face lit as a whole like a
 	 * block's. Only the faces turned to the eye.
 	 */
-	private static void cube(PoseStack.Pose p, VertexConsumer vc, Vec3 c, double half, float reach, boolean home, int grid) {
+	private static void cube(PoseStack.Pose p, VertexConsumer vc, Vec3 c, double half, float reach, boolean home, int grid, Vec3 moonEye) {
 		if (Math.max(Math.abs(c.x), Math.max(Math.abs(c.y), Math.abs(c.z))) < half) {
 			return;
 		}
@@ -195,6 +207,12 @@ public final class SpaceSky {
 					int at = (i * grid + j) * 3;
 					float r = colours[at] * light, g = colours[at + 1] * light, b = colours[at + 2] * light;
 					double x0 = -half + i * cell, z0 = -half + j * cell;
+					if (moonEye != null) {
+						double hx = x0 + cell / 2, hz = z0 + cell / 2;
+						if (MoonLod.hides(moonEye, mx + u.x * hx + v.x * hz, my + u.y * hx + v.y * hz, mz + u.z * hx + v.z * hz)) {
+							continue;
+						}
+					}
 					corner(p, vc, mx, my, mz, u, v, x0, z0, reach, r, g, b);
 					corner(p, vc, mx, my, mz, u, v, x0, z0 + cell, reach, r, g, b);
 					corner(p, vc, mx, my, mz, u, v, x0 + cell, z0 + cell, reach, r, g, b);
