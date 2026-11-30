@@ -87,8 +87,8 @@ public final class PetCarry {
 	private static final float VIEW_AHEAD = .6F, VIEW_AHEAD_PER_HEIGHT = .4F, VIEW_TOP = .05F;
 	/** The first-person arms (two-handed map hands): down, ahead and tilted under the pet. */
 	public static final float ARMS_Y = .1F, ARMS_Z = -.72F, ARMS_TILT = 0, ARMS_IN = .06F;
-	/** The camera's pitch moves the held pet only this much, so looking down doesn't push it into the ground. */
-	private static final float VIEW_PITCH = .5F;
+	/** The display's pitch per degree of the camera's, so the pet (facing you) tilts with your view. */
+	private static final float PET_TILT = -1;
 
 	private static final Set<Integer> carrying = new HashSet<>();
 	/** By player id; {@link #byDisplay} finds the same from the pet's display. */
@@ -167,19 +167,21 @@ public final class PetCarry {
 		}
 		Vec3 pos;
 		float yaw;
+		float pitch = 0;
 		float half = c.height() / 2;
 		if (firstPerson(owner)) {
 			Vec3 eye = owner.getEyePosition(partialTick);
 			yaw = owner.getViewYRot(partialTick);
-			float pitch = Mth.clamp(owner.getViewXRot(partialTick), -60, 80) * VIEW_PITCH;
+			pitch = owner.getViewXRot(partialTick);
 			float ahead = VIEW_AHEAD + VIEW_AHEAD_PER_HEIGHT * c.height();
 			float down = VIEW_TOP * ahead + half;
-			// Camera space (ahead, down) turned by the softened pitch, then by the yaw.
+			// Held like the arms, fixed to the camera: its middle at (ahead, down) in camera space and
+			// its up along the camera's up, so it tilts with the hands when you look down or up.
 			double p = Math.toRadians(pitch);
-			double horiz = ahead * Math.cos(p) - down * Math.sin(p);
-			double vert = -ahead * Math.sin(p) - down * Math.cos(p);
+			double horiz = ahead * Math.cos(p) - (down + half) * Math.sin(p);
+			double vert = -ahead * Math.sin(p) - (down + half) * Math.cos(p);
 			double y = Math.toRadians(yaw);
-			pos = new Vec3(eye.x - Math.sin(y) * horiz, eye.y + vert - half, eye.z + Math.cos(y) * horiz);
+			pos = new Vec3(eye.x - Math.sin(y) * horiz, eye.y + vert, eye.z + Math.cos(y) * horiz);
 		} else {
 			Vec3 feet = owner.getPosition(partialTick);
 			// The head's yaw: the body is drawn turned with it ({@link #extract}).
@@ -191,14 +193,9 @@ public final class PetCarry {
 		state.x = pos.x;
 		state.y = pos.y;
 		state.z = pos.z;
-		// Held facing its owner.
+		// Held facing its owner, tilted with the camera in first person.
 		state.entityYRot = yaw + 180;
-	}
-
-	/** How far up the first-person arms turn, degrees, to stay under the pet that only half follows the pitch. */
-	public static float armsPitch(float viewXRot) {
-		float pitch = Mth.clamp(viewXRot, -60, 80);
-		return pitch - pitch * VIEW_PITCH;
+		state.entityXRot = PET_TILT * pitch;
 	}
 
 	/** Your own carried pet seen from your eyes: drawn low ahead of the camera, held by both first-person arms. */

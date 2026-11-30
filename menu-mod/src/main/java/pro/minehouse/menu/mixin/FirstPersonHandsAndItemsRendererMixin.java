@@ -52,8 +52,6 @@ abstract class FirstPersonHandsAndItemsRendererMixin {
 		pose.pushPose();
 		pose.rotateDegrees(Axis.XP, (hands.viewXRot - hands.xBob) * .1F);
 		pose.rotateDegrees(Axis.YP, (hands.viewYRot - hands.yBob) * .1F);
-		// The pet only half follows the camera's pitch; the arms go up and down with it.
-		pose.rotateDegrees(Axis.XP, PetCarry.armsPitch(hands.viewXRot));
 		pose.translate(0, PetCarry.ARMS_Y + Mth.sin(avatar.ageInTicks * .09F) * .006F, PetCarry.ARMS_Z);
 		pose.rotateDegrees(Axis.XP, PetCarry.ARMS_TILT);
 		for (HumanoidArm arm : HumanoidArm.values()) {
