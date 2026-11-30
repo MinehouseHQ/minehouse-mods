@@ -47,7 +47,18 @@ public final class FlightPetSubmissions {
 		void run(PoseStack pose);
 	}
 
+	/** Your own flight pet sits on your back, behind the first-person camera: drawn, it is a blur in your face. */
+	private static boolean ownFirstPerson(int displayId) {
+		var mc = net.minecraft.client.Minecraft.getInstance();
+		return mc != null && mc.level != null && mc.player != null && mc.getCameraEntity() == mc.player
+				&& mc.options.getCameraType().isFirstPerson()
+				&& mc.level.getEntity(displayId) instanceof net.minecraft.world.entity.Display display
+				&& display.getVehicle() == mc.player;
+	}
+
 	public static void submitEntity(EntityRenderState state, PoseStack pose, SubmitNodeCollector collector, EntitySubmit submit) {
+		if (state instanceof ItemDisplayEntityRenderState && state.getData(FlightPetLayer.NATIVE_DISPLAY) instanceof Integer own
+				&& ownFirstPerson(own)) return;
 		var pass = CURRENT.get();
 		if (pass != null && pass.collector == collector && state instanceof ItemDisplayEntityRenderState) {
 			Integer id = state.getData(FlightPetLayer.NATIVE_DISPLAY);
