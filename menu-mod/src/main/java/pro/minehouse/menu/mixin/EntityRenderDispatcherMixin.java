@@ -17,6 +17,11 @@ import pro.minehouse.menu.wardrobe.WardrobeSelf;
 public abstract class EntityRenderDispatcherMixin {
 	@Inject(method = "shouldRender", at = @At("HEAD"), cancellable = true)
 	private void minehouse$hideBackpack(Entity entity, Frustum frustum, double x, double y, double z, float partialTick, CallbackInfoReturnable<Boolean> cir) {
+		if (pro.minehouse.menu.wardrobe.PetCarry.isCarried(entity)) {
+			// Drawn in the hands (PetCarry.place): the server's spot may be off screen.
+			cir.setReturnValue(!WardrobeSelf.hiddenInFitting(entity));
+			return;
+		}
 		if (WardrobeSelf.isCosmeticDisplay(entity) || WardrobeSelf.hiddenInFitting(entity)) {
 			cir.setReturnValue(false);
 		}

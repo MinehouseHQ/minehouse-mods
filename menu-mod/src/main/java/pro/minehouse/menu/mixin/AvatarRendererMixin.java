@@ -15,6 +15,8 @@ import pro.minehouse.menu.wardrobe.WardrobeSelf;
 public abstract class AvatarRendererMixin {
 	@Inject(method = "extractRenderState(Lnet/minecraft/world/entity/Avatar;Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;F)V", at = @At("TAIL"))
 	private void minehouse$cosmetics(Avatar avatar, AvatarRenderState state, float partialTick, CallbackInfo ci) {
+		// Before the cosmetics: a player carrying a pet turns the body with the head.
+		pro.minehouse.menu.wardrobe.PetCarry.extract(state);
 		WardrobeSelf.extract(avatar, state);
 		PetPat.extract(avatar, state);
 	}

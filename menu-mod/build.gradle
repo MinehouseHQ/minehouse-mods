@@ -55,6 +55,18 @@ loom {
 			vmArg "-Dminehouse.route.demo=true"
 			programArgs "--username", "Steve", "--quickPlayMultiplayer", "localhost:25565"
 		}
+		// Joins a local server with MineHouse Cosmetics as an op, picks up a pet, saves
+		// run-carry-demo/screenshots/carry-*.png and exits (./gradlew runServer in ../cosmetics-mod).
+		carryDemoClient {
+			client()
+			name = "Carry demo client"
+			runDir = "run-carry-demo"
+			vmArg "-Dminehouse.carry.demo=true"
+			if (project.hasProperty("pet")) {
+				vmArg "-Dminehouse.carry.pet=${project.property("pet")}"
+			}
+			programArgs "--username", "Steve", "--quickPlayMultiplayer", "localhost:25565"
+		}
 		// Joins a local server with MineHouse Cosmetics as an op, plays «Забрать» and «Куплено» of a
 		// cosmetic (/cosmetics reveal, -PrevealId=luma), saves run-reveal-demo/screenshots/ and exits.
 		revealDemoClient {

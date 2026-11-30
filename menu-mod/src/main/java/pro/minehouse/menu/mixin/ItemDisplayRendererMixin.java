@@ -17,5 +17,7 @@ public abstract class ItemDisplayRendererMixin {
 		FrameBlend.pet(display, state.item);
 		// In the fitting room the drag turns your pet like it turns you.
 		state.entityYRot += pro.minehouse.menu.wardrobe.WardrobeCamera.petTurn(display);
+		// A carried pet sits in its owner's hands as drawn this frame, not where the server last put it.
+		pro.minehouse.menu.wardrobe.PetCarry.place(display, state, partialTick);
 	}
 }
