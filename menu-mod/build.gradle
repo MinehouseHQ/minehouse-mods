@@ -137,6 +137,33 @@ tasks.withType(JavaCompile).configureEach {
 	it.options.encoding = "UTF-8"
 }
 
+// The loader (src/loader, pro.minehouse.boot): the small jar that goes into mods/ as
+// minehouse-client.jar and loads this mod from minehouse/client/ without a restart, see Boot.
+// It changes rarely and has its own version (loader_jar_version); the site serves both jars.
+sourceSets {
+	loader {
+		compileClasspath += sourceSets.main.compileClasspath
+	}
+}
+
+sourceSets.test.compileClasspath += sourceSets.loader.output
+sourceSets.test.runtimeClasspath += sourceSets.loader.output
+
+processLoaderResources {
+	def version = project.loader_jar_version
+	inputs.property "version", version
+	filesMatching("fabric.mod.json") {
+		expand "version": version
+	}
+}
+
+def loaderJar = tasks.register('loaderJar', Jar) {
+	archiveBaseName = 'minehouse-loader'
+	archiveVersion = project.loader_jar_version
+	from sourceSets.loader.output
+}
+tasks.named('assemble') { dependsOn loaderJar }
+
 java {
 	sourceCompatibility = JavaVersion.VERSION_25
 	targetCompatibility = JavaVersion.VERSION_25
@@ -147,4 +174,16 @@ java {
 tasks.withType(AbstractArchiveTask).configureEach {
 	preserveFileTimestamps = false
 	reproducibleFileOrder = true
+}
+
+// For tools/loader_selftest.sh: the game's classpath without this mod (it comes through the loader).
+tasks.register('writeGameClasspath') {
+	dependsOn 'configureClientLaunch'
+	def out = layout.buildDirectory.file('loader-selftest/classpath.txt')
+	outputs.file(out)
+	doLast {
+		def own = [sourceSets.main.output.classesDirs.files, sourceSets.main.output.resourcesDir].flatten()*.absolutePath
+		def cp = sourceSets.main.runtimeClasspath.files.findAll { !own.contains(it.absolutePath) }*.absolutePath
+		out.get().asFile.text = cp.join(File.pathSeparator)
+	}
 }

@@ -55,6 +55,12 @@ import net.fabricmc.loader.api.metadata.ModOrigin;
  * window, but the manifest is cut down to mods/minehouse-client.jar, the jar
  * goes where the player's copy is (any old name is removed after exit), and no
  * state file is written, so the rest of the pack never gets installed.
+ *
+ * Through the loader: since client 1.80 mods/minehouse-client.jar is a small loader
+ * (src/loader, pro.minehouse.boot.Boot) that downloads this jar into minehouse/client/ and
+ * loads it into the same run, so updates of the mod itself need no restart. Then the
+ * manifest's mods/minehouse-client.jar is the loader: the pack updates it like any file, the
+ * mod alone replaces it quietly after the game exits (it hardly ever changes).
  */
 public final class PackUpdater {
 	public enum Phase { IDLE, CHECKING, UP_TO_DATE, DOWNLOADING, READY, FAILED }
@@ -67,9 +73,13 @@ public final class PackUpdater {
 	public record Option(String id, String name, String why, List<String> requires) {
 	}
 
+	/** The mod itself for the MineHouse loader (see {@link #viaLoader}); absent before the loader. */
+	public record ClientJar(String version, String url, String sha512, long size) {
+	}
+
 	/** `minecraft` and `client_version` (our jar's version) are absent in manifests before pack 1.33.0. */
 	public record Manifest(String version, String minecraft, @SerializedName("client_version") String clientVersion,
-		List<PackFile> files, List<Option> options) {
+		List<PackFile> files, List<Option> options, ClientJar client) {
 		List<Option> optionList() {
 			return options == null ? List.of() : options;
 		}
@@ -114,6 +124,11 @@ public final class PackUpdater {
 	private static volatile boolean standalone;
 	/** That jar, relative to the game dir (standalone only). */
 	private static String ownJar;
+
+	/** This jar was loaded by the MineHouse loader (see the class comment). */
+	public static boolean viaLoader() {
+		return System.getProperty("minehouse.boot.jar") != null;
+	}
 
 	/** Where the pack puts our jar; the manifest entry the mod alone updates from. */
 	static final String CLIENT_JAR = "mods/minehouse-client.jar";
@@ -259,8 +274,15 @@ public final class PackUpdater {
 		}
 		standalone = true;
 		ownJar = rel;
-		MinehouseMenu.LOG.info("MineHouse installed without the pack ({}), keeping just the mod up to date", rel);
-		return new State(self.getMetadata().getVersion().getFriendlyString(), List.of(rel), List.of(), Map.of());
+		String version = self.getMetadata().getVersion().getFriendlyString();
+		if (viaLoader()) {
+			// The container is the loader's; the mod's own version comes from it.
+			version = System.getProperty("minehouse.client.version", version);
+			MinehouseMenu.LOG.info("MineHouse {} through the loader ({}), the loader keeps the mod up to date", version, rel);
+		} else {
+			MinehouseMenu.LOG.info("MineHouse installed without the pack ({}), keeping just the mod up to date", rel);
+		}
+		return new State(version, List.of(rel), List.of(), Map.of());
 	}
 
 	/** A plain jar the mod was loaded from, relative to the game dir; else null. */
@@ -294,6 +316,9 @@ public final class PackUpdater {
 		if (jar == null) {
 			return null;
 		}
+		if (viaLoader()) {
+			return forLoader(m, jar, gameDir().toAbsolutePath().normalize().resolve(own), own);
+		}
 		String local = installedState == null ? "" : installedState.version();
 		String remote = m.clientVersion() == null ? "" : m.clientVersion();
 		PackFile file;
@@ -305,7 +330,23 @@ public final class PackUpdater {
 			String target = (slash < 0 ? "" : own.substring(0, slash + 1)) + "minehouse-client.jar";
 			file = new PackFile(target, jar.url(), jar.sha512(), jar.size(), null, null);
 		}
-		return new Manifest(remote.isEmpty() ? m.version() : remote, m.minecraft(), m.clientVersion(), List.of(file), List.of());
+		return new Manifest(remote.isEmpty() ? m.version() : remote, m.minecraft(), m.clientVersion(), List.of(file), List.of(), m.client());
+	}
+
+	/**
+	 * Through the loader the only file to keep is the loader itself, where it is: the site's
+	 * mods/minehouse-client.jar is the loader once the site publishes `client`. A site without
+	 * `client` still serves the whole mod there, which must not replace the loader: nothing to do.
+	 */
+	static Manifest forLoader(Manifest m, PackFile siteJar, Path ownPath, String own) throws IOException {
+		if (m.client() == null) {
+			return null;
+		}
+		boolean same = Files.isRegularFile(ownPath) && siteJar.sha512().equals(sha512(ownPath));
+		PackFile file = same
+			? new PackFile(own, siteJar.url(), siteJar.sha512(), Files.size(ownPath), null, null)
+			: new PackFile(own, siteJar.url(), siteJar.sha512(), siteJar.size(), null, null);
+		return new Manifest(m.client().version(), m.minecraft(), m.clientVersion(), List.of(file), List.of(), m.client());
 	}
 
 	/** The site's Minecraft (e.g. 26.3) fits the running one (26.3 or 26.3.x); unknown fits anything. */
@@ -523,7 +564,8 @@ public final class PackUpdater {
 
 		UpdateApplier.scheduleOnExit(new UpdateApplier.Plan(moves, w.deletes(), null, null));
 		changed = true;
-		phase = Phase.READY;
+		// A new loader lands after exit and changes nothing the player sees: no «restart the game».
+		phase = standalone && viaLoader() ? Phase.UP_TO_DATE : Phase.READY;
 		MinehouseMenu.LOG.info("Modpack {} -> {}: {} files downloaded, {} to remove after exit",
 			state.version(), m.version(), w.download().size(), w.deletes().size());
 	}
@@ -549,6 +591,9 @@ public final class PackUpdater {
 		}
 		State state = readState();
 		if (state == null) {
+			if (viaLoader()) {
+				return; // the loader already brought the mod up to date; the loader itself updates in the background
+			}
 			state = standaloneState();
 			if (state == null) {
 				return;

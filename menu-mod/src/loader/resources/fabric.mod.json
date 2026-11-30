@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "minehouse-client",
+  "version": "${version}",
+  "name": "MineHouse",
+  "description": "Загрузчик клиентского мода MineHouse: перед запуском игры ставит последнюю версию мода и подключает её в этот же запуск, без перезапуска. Сам мод лежит в папке minehouse/client.",
+  "authors": ["MineHouse"],
+  "contact": {
+    "homepage": "https://www.minehouse.pro"
+  },
+  "license": "MIT",
+  "icon": "assets/minehouse-loader/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "preLaunch": ["pro.minehouse.boot.Boot"],
+    "main": ["pro.minehouse.boot.BootMain"],
+    "client": ["pro.minehouse.boot.BootClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "breaks": {
+    "minehouse-menu": "*",
+    "minehouse-anvil-client": "*",
+    "minehouse-events-editor": "*",
+    "minehouse-zones-client": "*"
+  }
+}

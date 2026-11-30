@@ -42,6 +42,22 @@ Events Editor и Zones Client. Каждая часть живёт в своём 
   Список установленных сборкой файлов лежит в `config/minehouse-pack.json`, чужие моды
   игрока не трогаются. Без этого файла (dev-запуск) обновление выключено.
 
+- загрузчик, как у Essential на Fabric (`src/loader`, `pro.minehouse.boot`, с 1.80): в `mods/`
+  у игрока лежит не сам мод, а маленький загрузчик `minehouse-client.jar` (тот же id
+  `minehouse-client`, своя версия `loader_jar_version` в `gradle.properties`). Сам мод лежит в
+  `<игра>/minehouse/client/minehouse-client-<версия>.jar`. На `preLaunch` загрузчик (`Boot`)
+  берёт из манифеста поле `client` и, если такой версии ещё нет, качает её в том же окне
+  (`BootWindow`, копия `UpdateWindow`). Потом подключает jar в этот же запуск: кладёт его и
+  вложенные jar (jcodec) в classpath Knot, добавляет его миксины (`Mixins.addConfiguration`),
+  отдаёт его файлы своему `ModContainer` (поле `roots`, внутренность Fabric Loader, для ассетов
+  и языков) и вызывает его `preLaunch`/`main`/`client`. Перезапуск не нужен. Нет сайта: берётся
+  самый новый jar из папки. Загрузчик не умеет `accessWidener`, `languageAdapters` и другие
+  entrypoint'ы, `BootTest` проверяет это по `fabric.mod.json` мода. Мод видит загрузчик по
+  `-Dminehouse.boot.jar` (`PackUpdater.viaLoader`): тогда без сборки он обновляет только сам
+  загрузчик, тихо, после выхода. Поменял `src/loader`: подними `loader_jar_version`, CI отправит
+  новый загрузчик на сайт (`modpack/minehouse-loader.jar`), игроки получат его после одного
+  перезапуска. Проверка запуском игры: `tools/loader_selftest.sh` (CI, метка `selftest`).
+
 Адрес сервера и ссылки в `config/minehouse-menu.properties` (сборка кладёт его
 сама, `discord.url` пустой = кнопки Discord нет).
 
