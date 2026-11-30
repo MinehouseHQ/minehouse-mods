@@ -82,6 +82,7 @@ public final class WardrobeSelf {
 		LivingEntityRenderLayerRegistrationCallback.EVENT.register((type, renderer, helper, context) -> {
 			if (renderer instanceof AvatarRenderer<?> avatar) {
 				helper.register(new BackpackLayer(avatar));
+				helper.register(new FlightPetLayer(avatar));
 				helper.register(new BeltLayer(avatar));
 				helper.register(new ElementalLimbLayer(avatar));
 				helper.register(new HatLayer(avatar));
@@ -147,6 +148,8 @@ public final class WardrobeSelf {
 		state.setData(EXTRA_BELTS, new ArrayList<>());
 		state.setData(EXTRA_SHOULDERS, new ArrayList<>());
 		Minecraft mc = Minecraft.getInstance();
+		boolean fittingRoom = mc.gui.screen() instanceof Fitting f && f.fittingScene();
+		FlightPetLayer.extract(avatar, state, suppress || mc.player == null || fittingRoom, mc.getItemModelResolver());
 		if (suppress || mc.player == null) {
 			return;
 		}
@@ -165,7 +168,6 @@ public final class WardrobeSelf {
 			hideWornArmor(state);
 		}
 		Map<String, String> worn = net.worn();
-		boolean fittingRoom = mc.gui.screen() instanceof Fitting f && f.fittingScene();
 		if (fittingRoom && mc.gui.screen() instanceof Fitting screen) {
 			// In the fitting room: what you try on, turned by dragging, standing still.
 			worn = screen.trying();

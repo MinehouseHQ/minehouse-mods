@@ -12,8 +12,10 @@ import java.util.function.Function;
 import net.fabricmc.fabric.api.client.rendering.v1.RenderStateDataKey;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.renderer.item.ItemModelResolver;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.core.component.DataComponentInitializers;
 import net.minecraft.core.component.DataComponents;
@@ -21,6 +23,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.data.registries.VanillaRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.entity.Avatar;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
@@ -28,6 +31,7 @@ import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.PlayerModelType;
 import net.minecraft.world.entity.player.PlayerSkin;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomModelData;
 import net.minecraft.world.level.Level;
@@ -51,6 +55,60 @@ class WardrobeObserverTest {
 		clientSide.setAccessible(true);
 		clientSide.setBoolean(level, true);
 		wearer = withoutConstructor(RemotePlayer.class);
+	}
+
+	@Test
+	void flightOnlyMetadataSelectsTheSameFixedFrameForOwnerAndObserverWithoutWardrobeState() throws Exception {
+		var source = new Display.ItemDisplay(EntityTypes.ITEM_DISPLAY, level);
+		var context = Display.ItemDisplay.class.getDeclaredMethod("setItemTransform", ItemDisplayContext.class);
+		context.setAccessible(true);
+		context.invoke(source, ItemDisplayContext.FIXED);
+		var incoming = stack("minehouse-pet-flight:end_creeper", 73, "pet"); // FlyingPetServerTest's mounted sample
+		source.getSlot(0).set(incoming);
+		var metadata = source.getEntityData().packDirty();
+		for (Avatar owner : List.of(withoutConstructor(LocalPlayer.class), wearer)) {
+			var rider = new Display.ItemDisplay(EntityTypes.ITEM_DISPLAY, level) {
+				@Override public Entity getVehicle() { return owner; }
+			};
+			rider.setId(42);
+			var passengers = Entity.class.getDeclaredField("passengers");
+			passengers.setAccessible(true);
+			passengers.set(owner, com.google.common.collect.ImmutableList.of(rider));
+			rider.getEntityData().assignValues(metadata);
+			var state = new State();
+			state.isFallFlying = true;
+			var resolver = new ItemModelResolver(null) {
+				@Override public void updateForNonLiving(ItemStackRenderState out, ItemStack item, ItemDisplayContext display, Entity entity) {
+					assertEquals(ItemDisplayContext.FIXED, display);
+					assertSame(rider, entity);
+					state.bake(out, item);
+				}
+			};
+			FlightPetLayer.extract(owner, state, false, resolver);
+			var mounted = state.getData(FlightPetLayer.MOUNT);
+			assertNotNull(mounted, "a mounted FIXED passenger must be usable before the first display tick");
+			var baked = state.stacks.get(mounted.model());
+			assertEquals(Identifier.parse("minehouse-pet-flight:end_creeper"), baked.get(DataComponents.ITEM_MODEL));
+			assertEquals(73, FrameBlend.frame(baked));
+			assertFalse(WardrobeSelf.isCosmeticDisplay(rider), "do not restore the native nametag over the replacement");
+			rider.tick(); // establish the vanilla cache before testing subsequent updates
+
+			var next = stack("minehouse-pet-flight:end_creeper", 74, "pet");
+			receiveItemData(source, rider, next);
+			assertEquals(73, FrameBlend.frame(rider.itemRenderState().itemStack()), "native cache has not ticked");
+			FlightPetLayer.extract(owner, state, false, resolver);
+			assertEquals(74, FrameBlend.frame(state.stacks.get(state.getData(FlightPetLayer.MOUNT).model())));
+
+			FlightPetLayer.extract(owner, state, true, resolver);
+			assertNull(state.getData(FlightPetLayer.MOUNT), "never use the active rider in a fitting preview");
+			FlightPetLayer.extract(owner, state, false, resolver);
+			assertNotNull(state.getData(FlightPetLayer.MOUNT));
+			passengers.set(owner, com.google.common.collect.ImmutableList.of());
+			FlightPetLayer.extract(owner, state, false, resolver);
+			assertNull(state.getData(FlightPetLayer.MOUNT), "the layer never draws after passenger detach, even in a stale state");
+			source.getSlot(0).set(incoming); // Restore the sender for the second recipient.
+			source.getEntityData().packDirty();
+		}
 	}
 
 	@Test
