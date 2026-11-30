@@ -58,13 +58,14 @@ public final class UpdateApplier {
 		Path gsonCopy = Files.copy(gson, tmpDir.resolve("gson.jar"));
 
 		String javaBin = ProcessHandle.current().info().command().orElse("java");
+		String lang = Tr.langArg(net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir());
 		long pid = ProcessHandle.current().pid();
 		Runtime.getRuntime().addShutdownHook(new Thread(() -> {
 			if (!Files.exists(plan0)) {
 				return; // cancelled
 			}
 			try {
-				new ProcessBuilder(javaBin, "-cp", selfCopy + java.io.File.pathSeparator + gsonCopy,
+				new ProcessBuilder(javaBin, lang, "-cp", selfCopy + java.io.File.pathSeparator + gsonCopy,
 					UpdateApplier.class.getName(), Long.toString(pid), plan0.toString())
 					.redirectErrorStream(true)
 					.redirectOutput(tmpDir.resolve("apply.log").toFile())

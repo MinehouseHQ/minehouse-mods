@@ -172,7 +172,7 @@ public final class UpdateWindow extends JPanel {
 			Path self = Path.of(UpdateWindow.class.getProtectionDomain().getCodeSource().getLocation().toURI());
 			String java = ProcessHandle.current().info().command().orElse("java");
 			List<String> cmd = new ArrayList<>(List.of(java, "-Djava.awt.headless=false", "-Dapple.awt.application.name=MineHouse",
-				"-Xmx128m", "-cp", self.toString(), UpdateWindow.class.getName(), job.toString()));
+				Tr.langArg(net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir()), "-Xmx128m", "-cp", self.toString(), UpdateWindow.class.getName(), job.toString()));
 			Process p = new ProcessBuilder(cmd)
 				.redirectErrorStream(true)
 				.redirectOutput(job.resolveSibling("window.log").toFile())
