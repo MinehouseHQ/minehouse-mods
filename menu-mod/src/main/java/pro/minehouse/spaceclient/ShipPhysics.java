@@ -13,19 +13,18 @@ import net.minecraft.world.phys.Vec3;
  * pro.minehouse.space.ShipPhysics in the Space mod (mods/space-mod).
  *
  * <p>Turns: {@link State#yaw} about the vertical, clockwise from above; {@link State#pitch} noses
- * down (like a player's look, positive is down); {@link State#roll} lowers the right side. The pilot
- * pitches by looking up and down, rolls with the mouse while holding R, and a roll turns the ship
- * the way it leans.
+ * down (like a player's look, positive is down); {@link State#roll} lowers the right side. The ship
+ * turns its nose to where the pilot looks (Timur 30.11), up to {@link #MAX_TURN} a tick; A/D slide
+ * it sideways; the pilot rolls it with the mouse while holding R (and the view stays put).
  */
 public final class ShipPhysics {
 	/** Blocks/tick² of thrust at power 1 (one engine per Assembly.BLOCKS_PER_ENGINE blocks). */
 	public static final double ACCEL = 0.02;
 	public static final double DRAG = 0.92;
-	public static final float TURN = 2.5f;
 	public static final float MAX_PITCH = 30f;
 	public static final float MAX_ROLL = 50f;
-	/** Degrees a tick of turn at full roll. */
-	public static final float ROLL_TURN = 3f;
+	/** The fastest the nose follows the pilot's look, degrees a tick. */
+	public static final float MAX_TURN = 4f;
 	/** Rider feet sit this far under their seat (a player's vehicle attachment). */
 	public static final double RIDE_DROP = 0.6;
 
@@ -62,10 +61,18 @@ public final class ShipPhysics {
 		}
 	}
 
-	/** The pilot's keys and look this tick. {@code rollInput}: degrees of roll the mouse asked for. */
+	/**
+	 * The pilot's keys and look this tick: {@code lookYaw} like a player's yaw (NaN: keep the heading),
+	 * {@code rollInput} degrees of roll the mouse asked for.
+	 */
 	public record Controls(boolean forward, boolean back, boolean left, boolean right, boolean up, boolean down,
-			float lookPitch, float rollInput, boolean rollHeld) {
-		public static final Controls NONE = new Controls(false, false, false, false, false, false, 0, 0, false);
+			float lookYaw, float lookPitch, float rollInput, boolean rollHeld) {
+		public static final Controls NONE = new Controls(false, false, false, false, false, false, Float.NaN, 0, 0, false);
+	}
+
+	/** Which way the nose points, level, as a player's yaw (0 south, 90 west). */
+	public static float noseYaw(float yaw, int frontX, int frontZ) {
+		return Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(-frontX, frontZ)) + yaw);
 	}
 
 	/** Whether every block of the ship would be in free space at {@code at}, turned {@code orientation}. */
@@ -107,9 +114,10 @@ public final class ShipPhysics {
 			c = Controls.NONE;
 		}
 
-		// Turn: A/D, and the way the ship leans.
-		float turnTo = ((c.right() ? 1 : 0) - (c.left() ? 1 : 0)) * TURN + Mth.sin(s.roll * Mth.DEG_TO_RAD) * ROLL_TURN;
-		s.turning += (turnTo - s.turning) * 0.3f;
+		// Turn: the nose to where the pilot looks.
+		float want = Float.isNaN(c.lookYaw()) ? 0 : Mth.wrapDegrees(c.lookYaw() - noseYaw(s.yaw, s.frontX, s.frontZ));
+		float turnTo = Mth.clamp(want * 0.25f, -MAX_TURN, MAX_TURN);
+		s.turning += (turnTo - s.turning) * 0.5f;
 		if (Math.abs(s.turning) < 0.01f) {
 			s.turning = 0;
 		}
@@ -143,10 +151,13 @@ public final class ShipPhysics {
 		Quaternionf q = s.orientation();
 		Vector3f nose = q.transform(new Vector3f(s.frontX, 0, s.frontZ));
 		double push = (c.forward() ? 1 : 0) - (c.back() ? 1 : 0);
+		double slide = (c.right() ? 1 : 0) - (c.left() ? 1 : 0);
+		// The nose's right, level: (-z, 0, x) of a level nose.
+		Vector3f level = new Quaternionf().rotateY(-s.yaw * Mth.DEG_TO_RAD).transform(new Vector3f(s.frontX, 0, s.frontZ));
 		double lift = (c.up() ? 1 : 0) - (c.down() ? 1 : 0);
 		Vec3 v = s.velocity.scale(piloted ? DRAG : 0.8)
 				.add(nose.x * push * accel, nose.y * push * accel, nose.z * push * accel)
-				.add(0, lift * accel * 0.8, 0);
+				.add(-level.z * slide * accel * 0.7, lift * accel * 0.8, level.x * slide * accel * 0.7);
 		Vec3 flat = new Vec3(v.x, 0, v.z);
 		if (flat.length() > maxH) {
 			flat = flat.normalize().scale(maxH);

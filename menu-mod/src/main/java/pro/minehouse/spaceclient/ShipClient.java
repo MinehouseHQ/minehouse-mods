@@ -44,7 +44,8 @@ import net.minecraft.world.phys.Vec3;
  *
  * <p>The pilot's own client flies the ship ({@link ShipPhysics}, like a vanilla boat): it moves it
  * here at once, draws it and the pilot where it moved it, and tells the server, which checks it.
- * Looking up and down pitches the ship; holding R, the mouse rolls it instead of turning the view.
+ * The nose follows the pilot's look (and their view does not swing with the ship); holding R, the
+ * mouse rolls it instead of turning the view.
  */
 public final class ShipClient {
 	/** Floats per vertex: x, y, z, u, v. */
@@ -211,10 +212,12 @@ public final class ShipClient {
 		ShipPhysics.Controls c;
 		if (demoControls != null) {
 			c = demoControls.apply(++predictTicks);
+			c = new ShipPhysics.Controls(c.forward(), c.back(), c.left(), c.right(), c.up(), c.down(), mc.player.getYRot(), c.lookPitch(),
+					c.rollInput(), c.rollHeld());
 		} else {
 			net.minecraft.world.entity.player.Input in = mc.player.input.keyPresses;
 			boolean rolling = rollKey != null && rollKey.isDown();
-			c = new ShipPhysics.Controls(in.forward(), in.backward(), in.left(), in.right(), in.jump(), in.sprint(), mc.player.getXRot(),
+			c = new ShipPhysics.Controls(in.forward(), in.backward(), in.left(), in.right(), in.jump(), in.sprint(), mc.player.getYRot(), mc.player.getXRot(),
 					rolling ? rollInput : 0, rolling);
 		}
 		rollInput = 0;
@@ -477,7 +480,8 @@ public final class ShipClient {
 			return;
 		}
 		Ship s = SHIPS.isEmpty() ? null : carrying(mc, player, partial);
-		if (s == null) {
+		// The pilot steers with the look: their view is where the ship heads, it must not swing with it.
+		if (s == null || atHelm(mc)) {
 			ridingShip = -1;
 			return;
 		}
