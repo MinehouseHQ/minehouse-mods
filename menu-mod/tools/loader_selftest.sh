@@ -53,9 +53,12 @@ trap 'kill $SITE_PID 2>/dev/null || true' EXIT
 sleep 1
 
 NATIVES=$(ls -d "$MM"/.gradle/loom-cache/natives/*/ | head -1)
+# macOS (the self-hosted Mac runner): the game's window must live on the first thread, as Loom does.
+MAC_ARGS=()
+[ "$(uname)" = Darwin ] && MAC_ARGS=(-XstartOnFirstThread)
 run() {
 	local log=$1
-	timeout 600 java -Xmx2G -Dfabric.development=true -Dlog4j.configurationFile="$MM/.gradle/loom-cache/log4j.xml" \
+	timeout 600 java "${MAC_ARGS[@]}" -Xmx2G -Dfabric.development=true -Dlog4j.configurationFile="$MM/.gradle/loom-cache/log4j.xml" \
 		-Dfabric.defaultModDistributionNamespace=official -Dfabric.defaultMixinRemapType=static \
 		-Djava.library.path="$NATIVES" -Dminehouse.selftest=true \
 		-cp "$(cat build/loader-selftest/classpath.txt)" net.fabricmc.loader.impl.launch.knot.KnotClient \
