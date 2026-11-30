@@ -69,10 +69,12 @@ run() {
 cp "$SITE/manifest-a.json" "$SITE/manifest.json"
 run first.log
 grep -q "Loaded MineHouse $VERSION " "$WORK/first.log" || { echo "FAIL: first start didn't load $VERSION"; exit 1; }
+grep -q "Mods list: MineHouse $VERSION$" "$WORK/first.log" || { echo "FAIL: the mods list doesn't show MineHouse $VERSION"; exit 1; }
 
 cp "$SITE/manifest-b.json" "$SITE/manifest.json"
 run update.log
 grep -q "Loaded MineHouse $NEWER " "$WORK/update.log" || { echo "FAIL: the update didn't load $NEWER in the same run"; exit 1; }
+grep -q "Mods list: MineHouse $NEWER$" "$WORK/update.log" || { echo "FAIL: the mods list doesn't show MineHouse $NEWER"; exit 1; }
 [ ! -e "$GAME/minehouse/client/minehouse-client-$VERSION.jar" ] || { echo "FAIL: the old jar stayed"; exit 1; }
 
 kill $SITE_PID

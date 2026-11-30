@@ -27,6 +27,13 @@ class BootTest {
 	}
 
 	@Test
+	void describesTheModWithItsLoader() {
+		assertEquals("Мод.\n\nЗагрузчик 2.0.1: ставит последнюю версию мода перед запуском игры (папка minehouse/client).",
+			Boot.describe("Мод.", "2.0.1"));
+		assertTrue(Boot.describe("", "2.0.1").startsWith("Загрузчик 2.0.1"));
+	}
+
+	@Test
 	void picksTheNewestCachedJar(@TempDir Path dir) throws Exception {
 		assertNull(Boot.newestCached(dir));
 		for (String v : List.of("1.79.10", "1.80.2", "1.80.10", "1.9.0")) {

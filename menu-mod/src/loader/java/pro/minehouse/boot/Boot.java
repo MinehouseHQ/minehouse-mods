@@ -29,8 +29,10 @@ import java.util.stream.Stream;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
+import net.fabricmc.loader.api.Version;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
 import net.fabricmc.loader.impl.launch.FabricLauncherBase;
+import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.FabricUtil;
@@ -350,6 +352,7 @@ public final class Boot implements PreLaunchEntrypoint {
 		}
 		FabricLauncherBase.getLauncher().addToClassPath(jar);
 		takeRoots(root);
+		present(meta, version);
 
 		Set<String> before = new java.util.HashSet<>();
 		for (Config c : Mixins.getConfigs()) {
@@ -460,6 +463,34 @@ public final class Boot implements PreLaunchEntrypoint {
 		} catch (Exception e) {
 			LOG.error("Can't give the MineHouse mod its files (assets will be missing): Fabric Loader changed?", e);
 		}
+	}
+
+	/**
+	 * Mod Menu and the game's mods list show this container, which is the loader's: it would say
+	 * "MineHouse 2.0.0" (the loader) whatever mod got loaded. Give it the mod's version and
+	 * description instead, with the loader's version at the end. Same Fabric internals caveat as
+	 * {@link #takeRoots}: if it fails, only the list shows the loader's version.
+	 */
+	private static void present(JsonObject meta, String version) {
+		ModContainer self = FabricLoader.getInstance().getModContainer(ID).orElseThrow();
+		try {
+			LoaderModMetadata info = (LoaderModMetadata) self.getMetadata();
+			String loaderVersion = info.getVersion().getFriendlyString();
+			String description = describe(meta.has("description") ? meta.get("description").getAsString() : "", loaderVersion);
+			info.setVersion(Version.parse(version));
+			Field f = info.getClass().getDeclaredField("description");
+			f.setAccessible(true);
+			f.set(info, description);
+			LOG.info("Mods list: {} {}", self.getMetadata().getName(), self.getMetadata().getVersion().getFriendlyString());
+		} catch (Throwable e) {
+			LOG.warn("Can't show MineHouse {} in the mods list (it shows the loader's version): Fabric Loader changed?", version, e);
+		}
+	}
+
+	/** The mod's description plus which loader brought it. */
+	static String describe(String modDescription, String loaderVersion) {
+		String tail = "Загрузчик " + loaderVersion + ": ставит последнюю версию мода перед запуском игры (папка minehouse/client).";
+		return modDescription.isBlank() ? tail : modDescription + "\n\n" + tail;
 	}
 
 	private static void cleanupLibs(Path dir, String keep) {
