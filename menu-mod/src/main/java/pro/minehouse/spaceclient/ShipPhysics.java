@@ -31,6 +31,12 @@ public final class ShipPhysics {
 	public static final double DRAG = 0.96;
 	/** The planet's pull, blocks/tick² (Timur 30.11: a ship must not just hang in the air). Space will have none. */
 	public static final double GRAVITY = 0.02;
+	/** Space: no pull, and a ship keeps its speed far longer (it drifts on, like in Outer Wilds). */
+	public static final double SPACE_DRAG = 0.992;
+	/** The Moon pulls about half as hard. */
+	public static final double MOON_GRAVITY = 0.01;
+	/** The Moon wraps round every this many blocks. */
+	public static final int MOON_SIZE = 512;
 	/** Rider feet sit this far under their seat (a player's vehicle attachment). */
 	public static final double RIDE_DROP = 0.6;
 
@@ -47,6 +53,10 @@ public final class ShipPhysics {
 		public final Vector3f spin = new Vector3f();
 		/** How hard the world pulls it down, blocks/tick². */
 		public double gravity = GRAVITY;
+		/** How much of its speed it keeps each tick while piloted. */
+		public double drag = DRAG;
+		/** The world wraps round every this many blocks along x and z (the Moon), or 0. */
+		public int wrap;
 		/** Which way the ship heads, level, from the way it was built: for landing and for clients without the mod. */
 		public float yaw;
 		public final int frontX, frontZ;
@@ -170,6 +180,38 @@ public final class ShipPhysics {
 		return (float) (0.06 + 0.04 * power);
 	}
 
+	/**
+	 * Sets how the world {@code dimension} (its id) treats ships: space has no pull and little drag, so a
+	 * ship keeps going; the Moon pulls lightly and wraps round. Must match the Space mod's Space class.
+	 */
+	public static void world(State s, String dimension) {
+		switch (dimension) {
+			case "minehouse-space:space" -> {
+				s.gravity = 0;
+				s.drag = SPACE_DRAG;
+				s.wrap = 0;
+			}
+			case "minehouse-space:moon" -> {
+				s.gravity = MOON_GRAVITY;
+				s.drag = DRAG;
+				s.wrap = MOON_SIZE;
+			}
+			default -> {
+				s.gravity = GRAVITY;
+				s.drag = DRAG;
+				s.wrap = 0;
+			}
+		}
+	}
+
+	/** A position brought back onto the wrapping world: −wrap/2 .. wrap/2 along x and z. */
+	public static Vec3 wrapped(Vec3 p, int wrap) {
+		if (wrap <= 0) {
+			return p;
+		}
+		return new Vec3(p.x - wrap * Math.floor(p.x / wrap + 0.5), p.y, p.z - wrap * Math.floor(p.z / wrap + 0.5));
+	}
+
 	/** One tick. {@code piloted}: someone is at the helm (without them the ship drifts to a stop). */
 	public static void step(State s, Controls c, boolean piloted, double power, Fits fits) {
 		double accel = ACCEL * power;
@@ -202,7 +244,7 @@ public final class ShipPhysics {
 		float lift = ((c.up() ? 1 : 0) - (c.down() ? 1 : 0)) * 0.8f;
 		Vector3f thrust = nose.mul(push).add(right.mul(slide)).add(top.mul(lift)).mul((float) accel);
 		// Gravity pulls it down: holding height takes thrust up (jump), like a real ship.
-		Vec3 v = s.velocity.scale(piloted ? DRAG : 0.8).add(thrust.x, thrust.y - s.gravity, thrust.z);
+		Vec3 v = s.velocity.scale(piloted ? s.drag : s.gravity == 0 ? s.drag : 0.8).add(thrust.x, thrust.y - s.gravity, thrust.z);
 		double max = maxSpeed(power);
 		if (v.length() > max) {
 			v = v.normalize().scale(max);
@@ -212,6 +254,7 @@ public final class ShipPhysics {
 		}
 		s.velocity = v;
 		move(s, s.rot, fits);
+		s.pos = wrapped(s.pos, s.wrap);
 	}
 
 	/** Moves along the velocity one axis at a time, stopping at whatever is in the way. */

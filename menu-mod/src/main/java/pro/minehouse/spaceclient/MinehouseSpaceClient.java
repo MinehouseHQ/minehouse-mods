@@ -33,7 +33,8 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(ShipClient::tick);
 		LevelRenderEvents.COLLECT_SUBMITS.register(ShipClient::submit);
-		if ("ship".equals(System.getProperty("minehouse.selftest"))) {
+		LevelRenderEvents.COLLECT_SUBMITS.register(SpaceSky::submit);
+		if ("ship".equals(System.getProperty("minehouse.selftest")) || "space".equals(System.getProperty("minehouse.selftest"))) {
 			demo();
 		}
 	}
@@ -53,6 +54,14 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 			float roll = phase >= 140 && phase < 200 ? -6f : 0;
 			return new ShipPhysics.Controls(forward, false, false, phase >= 200, false, false, yaw, pitch, roll);
 		};
+		if ("space".equals(System.getProperty("minehouse.selftest"))) {
+			// With space-mod's ./gradlew runShipDemo -Pdemo=space: straight up out of the Overworld, then the server's course.
+			ShipClient.demoControls = t -> {
+				var level = net.minecraft.client.Minecraft.getInstance().level;
+				boolean home = level != null && level.dimension() == net.minecraft.world.level.Level.OVERWORLD;
+				return new ShipPhysics.Controls(false, false, false, false, home, false, 0, 0, 0);
+			};
+		}
 		int[] ticks = { 0 };
 		int[] shots = { 0 };
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -76,9 +85,9 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 							e.position(), e.getVehicle() == null ? "-" : e.getVehicle().getId(), item.getSlot(0).get());
 				}
 			}
-			net.minecraft.client.Screenshot.grab(client.gameDirectory, "ship-" + n + ".png", client.gameRenderer.mainRenderTarget(), 1,
+			net.minecraft.client.Screenshot.grab(client.gameDirectory, System.getProperty("minehouse.selftest") + "-" + n + ".png", client.gameRenderer.mainRenderTarget(), 1,
 					msg -> { });
-			if (n >= Integer.getInteger("minehouse.ship.shots", 12)) {
+			if (n >= Integer.getInteger("minehouse.ship.shots", "space".equals(System.getProperty("minehouse.selftest")) ? 24 : 12)) {
 				org.slf4j.LoggerFactory.getLogger("minehouse-space-client").info("MINEHOUSE_SHIP_DEMO_DONE");
 				client.stop();
 			}

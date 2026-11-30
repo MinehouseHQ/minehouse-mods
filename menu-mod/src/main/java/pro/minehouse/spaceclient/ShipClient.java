@@ -212,7 +212,14 @@ public final class ShipClient {
 			c = new ShipPhysics.Controls(in.forward(), in.backward(), in.left(), in.right(), in.jump(), in.sprint(), turnYaw, turnPitch, turnRoll);
 		}
 		turnYaw = turnPitch = turnRoll = 0;
+		// Space has no pull, the Moon pulls lightly and wraps round (as the server has it).
+		ShipPhysics.world(st, mc.level.dimension().identifier().toString());
+		Vec3 before = st.pos;
 		ShipPhysics.step(st, c, true, p.power, (at, q) -> fits(mc, s, at, q));
+		if (st.pos.distanceToSqr(before) > 256 * 256) {
+			// Round the Moon's edge: no easing from the other side of it.
+			p.posO = st.pos.subtract(st.velocity);
+		}
 		s.rot.set(st.rot);
 		s.target.set(st.rot);
 		s.frontX = st.frontX;
@@ -230,7 +237,14 @@ public final class ShipClient {
 		for (int i = 0; i + 3 < parts.length; i += 4) {
 			q.transform(parts[i], parts[i + 1] + 0.5f, parts[i + 2], v);
 			cell.set(Mth.floor(at.x + v.x), Mth.floor(at.y + v.y), Mth.floor(at.z + v.z));
-			if (mc.level.isOutsideBuildHeight(cell.getY()) || !mc.level.hasChunkAt(cell)) {
+			if (mc.level.isOutsideBuildHeight(cell.getY())) {
+				return false;
+			}
+			if (!mc.level.hasChunkAt(cell)) {
+				// In space there is nothing to run into, and over the Moon's edge the ground is still on its way: the server checks.
+				if (SpaceSky.inSpace(mc) || SpaceSky.onMoon(mc)) {
+					continue;
+				}
 				return false;
 			}
 			BlockState state = mc.level.getBlockState(cell);
