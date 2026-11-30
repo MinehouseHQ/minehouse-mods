@@ -33,7 +33,7 @@ public final class FlightPetLayer extends RenderLayer<AvatarRenderState, PlayerM
 	private static final float AVATAR_SCALE = 15 / 16f;
 	private static final float SEAT_Y = 8f / 16;
 	private static final float SEAT_Z = 2.31f / 16;
-	private static final float PET_SCALE = .43f / AVATAR_SCALE;
+	private static final float PET_SCALE = .56f / AVATAR_SCALE; // = FlyingPets.BACK_SIZE on the server
 
 	FlightPetLayer(RenderLayerParent<AvatarRenderState, PlayerModel> parent) {
 		super(parent);

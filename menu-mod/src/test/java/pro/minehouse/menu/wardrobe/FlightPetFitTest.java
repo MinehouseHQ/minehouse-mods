@@ -39,7 +39,7 @@ class FlightPetFitTest {
 				assertVector(fit.referenceSeat(), fit.seat());
 				// The pet leans with the body and turns with the heading: its up is the back's normal.
 				var up = new org.joml.Quaternionf().rotationY((float) Math.toRadians(-37)).rotateX((float) Math.toRadians(pitch))
-						.transform(new Vector3f(0, .43f, 0));
+						.transform(new Vector3f(0, .56f, 0));
 				assertVector(up, fit.basis().transformDirection(0, 1, 0, new Vector3f()));
 			}
 		}
@@ -168,7 +168,7 @@ class FlightPetFitTest {
 			var breathing = submit(player, state, avatar);
 			assertVector(expectedSeat, breathing.transformPosition(sole, new Vector3f()));
 			// FIXED's half-turn reverses the pet's X/Z, not Y. These axes don't follow the bank.
-			float scale = .43f * 1.2f;
+			float scale = .56f * 1.2f;
 			assertVector(new Vector3f(-scale * 1.025f, 0, 0), breathing.transformDirection(1, 0, 0, new Vector3f()));
 			assertVector(new Vector3f(0, scale, 0), breathing.transformDirection(0, 1, 0, new Vector3f()));
 			assertVector(new Vector3f(0, 0, -scale * 1.0125f), breathing.transformDirection(0, 0, 1, new Vector3f()));
