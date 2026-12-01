@@ -37,6 +37,8 @@ final class UiWheel {
 	}
 
 	final UUID face;
+	/** Whose voice volume the mouse wheel sets: a voice source (a jukebox) or the face's player, else null. */
+	final UUID volume;
 	/** The middle without a face: an item (a pet), or null. */
 	final String item, model;
 	final String name;
@@ -52,6 +54,13 @@ final class UiWheel {
 			// No face: just the name.
 		}
 		face = uuid;
+		UUID source = null;
+		try {
+			source = UUID.fromString(UiTree.str(json, "volume", ""));
+		} catch (IllegalArgumentException e) {
+			// Not a source: the face's voice.
+		}
+		volume = source != null ? source : face;
 		item = face == null ? UiTree.str(json, "item", null) : null;
 		model = UiTree.str(json, "model", null);
 		name = UiTree.str(json, "name", "");
@@ -65,10 +74,10 @@ final class UiWheel {
 		}
 	}
 
-	/** A player's wheel while our voice chat is on: the mouse wheel sets their voice volume. */
+	/** A player's (or a jukebox's) wheel while our voice chat is on: the mouse wheel sets their voice volume. */
 	boolean voiceVolume() {
-		return face != null && pro.minehouse.menu.voicechat.VoiceVolumes.available()
-				&& !face.equals(Minecraft.getInstance().player == null ? null : Minecraft.getInstance().player.getUUID());
+		return volume != null && pro.minehouse.menu.voicechat.VoiceVolumes.available()
+				&& !volume.equals(Minecraft.getInstance().player == null ? null : Minecraft.getInstance().player.getUUID());
 	}
 
 	/** Middle of slot {@code i} relative to the wheel's middle: clockwise from the top. */
@@ -128,7 +137,7 @@ final class UiWheel {
 
 		// Voice volume as an arc round the face: a full circle is 200 %, the notch at the bottom 100 %.
 		boolean volume = voiceVolume();
-		float vol = volume ? pro.minehouse.menu.voicechat.VoiceVolumes.get(face) : 0;
+		float vol = volume ? pro.minehouse.menu.voicechat.VoiceVolumes.get(this.volume) : 0;
 		if (volume) {
 			int vr = CENTER / 2 + 5;
 			int filled = vol <= 0 ? 0xFFEF4444 : vol > 1.001f ? 0xFFF59E0B : 0xFF22C55E;

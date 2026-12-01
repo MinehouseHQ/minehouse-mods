@@ -278,7 +278,8 @@ public final class VoiceClient {
 				if (e == null) {
 					return voice;
 				}
-				return isMusic(e) ? records : voice * s.volumeOf(e.uuid());
+				// A jukebox's own volume (its wheel) on top of "Jukebox/Note Blocks", like a player's on voice.
+				return (isMusic(e) ? records : voice) * s.volumeOf(e.uuid());
 			});
 		}
 	}

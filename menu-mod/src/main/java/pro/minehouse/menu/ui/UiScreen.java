@@ -2201,8 +2201,8 @@ public final class UiScreen extends Screen implements Fitting {
 	@Override
 	public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
 		if (wheel != null && wheel.voiceVolume() && scrollY != 0) {
-			float before = pro.minehouse.menu.voicechat.VoiceVolumes.get(wheel.face);
-			float after = pro.minehouse.menu.voicechat.VoiceVolumes.step(wheel.face, Math.signum(scrollY));
+			float before = pro.minehouse.menu.voicechat.VoiceVolumes.get(wheel.volume);
+			float after = pro.minehouse.menu.voicechat.VoiceVolumes.step(wheel.volume, Math.signum(scrollY));
 			if (after != before) {
 				wheel.volumeChangedAt = System.currentTimeMillis();
 				minecraft.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
