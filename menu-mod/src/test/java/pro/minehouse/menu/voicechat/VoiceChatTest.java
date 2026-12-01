@@ -16,22 +16,22 @@ class VoiceChatTest {
 	@Test
 	void jitterBufferWaitsForLateFramesAndUsesFec() {
 		JitterBuffer jb = new JitterBuffer();
-		jb.put(10, b(10), false);
-		jb.put(12, b(12), false);
+		jb.put(10, b(10), false, 0);
+		jb.put(12, b(12), false, 40);
 		assertNull(jb.poll(true), "waits for three frames");
-		jb.put(11, b(11), false);
+		jb.put(11, b(11), false, 40);
 		assertEquals(10, jb.poll(false).opus()[0]);
 		assertEquals(11, jb.poll(false).opus()[0]);
 		assertEquals(12, jb.poll(false).opus()[0]);
 		assertNull(jb.poll(false), "13 may still come: wait while the card has audio");
-		jb.put(14, b(14), false);
+		jb.put(14, b(14), false, 80);
 		JitterBuffer.Frame lost = jb.poll(true);
 		assertNull(lost.opus(), "starving: 13 is lost");
 		assertEquals(14, lost.fec()[0], "rebuilt from 14's FEC copy");
-		jb.put(13, b(13), false); // too late now
+		jb.put(13, b(13), false, 80); // too late now
 		assertEquals(14, jb.poll(false).opus()[0]);
-		jb.put(15, b(15), true);
-		jb.put(9, b(9), false); // too late
+		jb.put(15, b(15), true, 100);
+		jb.put(9, b(9), false, 100); // too late
 		assertEquals(15, jb.poll(false).opus()[0]);
 		assertFalse(jb.playing());
 	}
@@ -63,19 +63,52 @@ class VoiceChatTest {
 	}
 
 	@Test
-	void jitterBufferGivesUpAfterLongSilence() {
+	void stallPausesAfterTwoConcealedFramesAndResumesInPlace() {
 		JitterBuffer jb = new JitterBuffer();
 		for (int i = 1; i <= 3; i++) {
-			jb.put(i, b(i), false);
+			jb.put(i, b(i), false, i * 20);
 		}
 		for (int i = 1; i <= 3; i++) {
 			assertEquals(i, jb.poll(false).opus()[0]);
 		}
-		for (int i = 0; i < JitterBuffer.MAX_LOST; i++) {
-			assertNull(jb.poll(true).opus());
-		}
-		assertNull(jb.poll(true));
+		assertNull(jb.poll(true).opus(), "4 concealed");
+		assertNull(jb.poll(true).opus(), "5 concealed");
+		assertNull(jb.poll(true), "nothing on the way: pause instead of concealing more");
 		assertFalse(jb.playing());
+		jb.put(4, b(4), false, 300); // already concealed: dropped
+		for (int i = 6; i <= 20; i++) {
+			jb.put(i, b(i), false, 300 + i);
+		}
+		assertTrue(jb.playing());
+		assertEquals(6, jb.poll(false).opus()[0], "picks up where it paused");
+	}
+
+	@Test
+	void burstyRouteGathersMoreBeforePlaying() {
+		JitterBuffer clean = new JitterBuffer();
+		JitterBuffer bursty = new JitterBuffer();
+		for (int i = 0; i < 100; i++) {
+			clean.put(i, b(i), false, i * 20.0);
+			bursty.put(i, b(i), false, (i / 5) * 100.0 + 100); // five at a time every 100 ms
+			clean.poll(false);
+			bursty.poll(false);
+		}
+		assertEquals(JitterBuffer.MIN_FRAMES, clean.target());
+		assertTrue(bursty.target() >= 6, "bursty target " + bursty.target());
+		assertTrue(bursty.target() <= JitterBuffer.MAX_TARGET);
+	}
+
+	@Test
+	void silenceBetweenPhrasesIsNotLateness() {
+		JitterBuffer jb = new JitterBuffer();
+		for (int i = 0; i < 10; i++) {
+			jb.put(i, b(i), false, i * 20.0);
+		}
+		jb.put(10, null, true, 200);
+		for (int i = 11; i < 20; i++) {
+			jb.put(i, b(i), false, 5000 + i * 20.0);
+		}
+		assertEquals(JitterBuffer.MIN_FRAMES, jb.target());
 	}
 
 	@Test

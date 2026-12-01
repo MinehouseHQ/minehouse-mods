@@ -101,6 +101,11 @@ final class VoiceScreen extends Screen {
 		}
 
 		addRenderableWidget(Button.builder(Component.literal("Готово"), b -> onClose()).bounds(width / 2 - 50, height - 26, 100, 20).build());
+		// Names over heads and voice on/off: the first-join window (menu onboarding).
+		addRenderableWidget(Button.builder(Component.literal("Ники и голос…"), b -> {
+			VoiceSettings.get().save();
+			pro.minehouse.menu.onboarding.Onboarding.openSettings(parent);
+		}).bounds(left, height - 26, Math.min(100, width / 2 - 56 - left), 20).build());
 	}
 
 	@Override

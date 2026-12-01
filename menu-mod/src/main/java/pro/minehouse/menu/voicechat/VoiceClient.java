@@ -23,6 +23,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
 
 import pro.minehouse.menu.MinehouseMenu;
+import pro.minehouse.menu.onboarding.Onboarding;
 
 /**
  * MineHouse voice chat in the client (server: minehouse-server {@code mods/voice-mod}). Dormant
@@ -80,6 +81,44 @@ public final class VoiceClient {
 
 	static boolean active() {
 		return connection != null;
+	}
+
+	/** This server has MineHouse Voice and we are in it (for the first-join questions, menu {@code onboarding}). */
+	public static boolean available() {
+		return active();
+	}
+
+	/**
+	 * The player turned voice on or off in the first-join window: off drops the connection and
+	 * closes the microphone, on says hello again. Hello itself waits for {@link Onboarding#voiceWanted}.
+	 */
+	public static void setWanted(boolean on) {
+		Minecraft.getInstance().execute(() -> {
+			stop();
+			if (!on && Minecraft.getInstance().player != null) {
+				Minecraft.getInstance().player.sendOverlayMessage(Component.literal("§7Голосовой чат выключен"));
+			}
+		});
+	}
+
+	public static void openSettings(net.minecraft.client.gui.screens.Screen parent) {
+		Minecraft.getInstance().gui.setScreen(new VoiceScreen(parent));
+	}
+
+	public static String talkKeyName() {
+		return talkKey.getTranslatedKeyMessage().getString();
+	}
+
+	public static String settingsKeyName() {
+		return settingsKey.getTranslatedKeyMessage().getString();
+	}
+
+	public static String muteKeyName() {
+		return muteKey.getTranslatedKeyMessage().getString();
+	}
+
+	public static boolean pushToTalk() {
+		return VoiceSettings.get().mode == VoiceSettings.Mode.PUSH_TO_TALK;
 	}
 
 	static VoicePayloads.Config config() {
@@ -201,13 +240,17 @@ public final class VoiceClient {
 			helloSent = false;
 		}
 
-		if (!helloSent && ClientPlayNetworking.canSend(VoicePayloads.Hello.TYPE)) {
+		if (!helloSent && Onboarding.voiceWanted() && ClientPlayNetworking.canSend(VoicePayloads.Hello.TYPE)) {
 			helloSent = true;
 			helloAt = now;
 			ClientPlayNetworking.send(new VoicePayloads.Hello(VoiceWire.PROTOCOL));
 		}
 
 		if (!active()) {
+			// Voice turned off by the player: V brings back the window where it is turned on.
+			if (!Onboarding.voiceWanted() && settingsKey.consumeClick() && mc.gui.screen() == null) {
+				Onboarding.openSettings();
+			}
 			while (settingsKey.consumeClick() || muteKey.consumeClick()) {
 				// Not on a voice server: the keys stay free for nothing; swallow presses.
 			}
