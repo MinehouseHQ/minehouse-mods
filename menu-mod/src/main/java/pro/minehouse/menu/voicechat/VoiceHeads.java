@@ -24,7 +24,7 @@ import net.minecraft.world.phys.Vec3;
 final class VoiceHeads {
 	private static final Identifier SPEAKING = Identifier.fromNamespaceAndPath("minehouse-menu", "textures/gui/voice/speaking.png");
 	/** Half the icon's side, blocks. */
-	private static final float HALF = 0.2f;
+	private static final float HALF = 0.11f;
 
 	private VoiceHeads() {
 	}
@@ -55,7 +55,7 @@ final class VoiceHeads {
 				continue;
 			}
 			// Above the name tag: the tag sits about half a block over the head.
-			Vec3 at = player.getPosition(partial).add(0, player.getBbHeight() + (player.isDiscrete() ? 0.6 : 0.85), 0);
+			Vec3 at = player.getPosition(partial).add(0, player.getBbHeight() + (player.isDiscrete() ? 0.55 : 0.82), 0);
 			Vector3f c = new Vector3f((float) (at.x - cam.x), (float) (at.y - cam.y), (float) (at.z - cam.z));
 			Vector3f ax = new Vector3f(left).mul(-HALF);
 			Vector3f ay = new Vector3f(up).mul(HALF);

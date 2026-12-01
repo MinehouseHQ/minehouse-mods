@@ -25,6 +25,7 @@ import javax.crypto.spec.SecretKeySpec;
  * PONG  s→c  u64 the same time            (round trip for the settings screen)
  * MIC   c→s  u16 seq, u8 flags, opus      (20 ms of 48 kHz mono; flags END = last of a phrase)
  * VOICE s→c  i32 speaker, u16 seq, u8 flags, f32 x, f32 y, f32 z, u8 distance, opus
+ * REPORT c→s UTF-8 text                  (every 10 s while voice flows: capture and playback health)
  * </pre>
  *
  * The key reaches the client inside the game connection ({@code minehouse-voice:config}), so a
@@ -41,6 +42,7 @@ public final class VoiceWire {
 	public static final byte PONG = 2;
 	public static final byte MIC = 3;
 	public static final byte VOICE = 4;
+	public static final byte REPORT = 5;
 
 	public static final int FLAG_END = 1;
 

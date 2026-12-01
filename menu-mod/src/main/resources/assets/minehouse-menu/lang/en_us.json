@@ -9,7 +9,7 @@
   "key.minehouse.wardrobe": "Wardrobe",
   "key.category.minehouse.keys": "MineHouse",
   "key.category.minehouse-menu.voice": "MineHouse voice chat",
-  "key.minehouse.voice_settings": "Voice chat settings",
   "key.minehouse.voice_mute": "Toggle microphone",
-  "key.minehouse.voice_talk": "Push to talk"
+  "key.minehouse.voice_talk": "Push to talk",
+  "options.minehouse.voice": "Voice Chat..."
 }

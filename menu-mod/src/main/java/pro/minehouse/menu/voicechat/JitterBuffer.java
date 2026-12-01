@@ -51,6 +51,8 @@ final class JitterBuffer {
 	/** Recent worst lateness, ms. */
 	private double spread;
 	private double lastArrival = Double.NaN;
+	/** For the report, since the last {@link #drain}. */
+	private int received, late, concealed, fec, stalls;
 	private boolean lastWasEnd;
 
 	private long unwrap(int seq) {
@@ -75,7 +77,9 @@ final class JitterBuffer {
 			last = s;
 		}
 		arrived(s, now, end);
+		received++;
 		if ((playing && s < next) || s < floor) {
+			late++;
 			return; // came too late
 		}
 		frames.put(s, new Frame(opus, null, end));
@@ -149,6 +153,7 @@ final class JitterBuffer {
 			playing = false;
 			floor = next;
 			lost = 0;
+			stalls++;
 			return null;
 		}
 		if (++lost > MAX_LOST) {
@@ -157,6 +162,11 @@ final class JitterBuffer {
 		}
 		Frame after = frames.get(next + 1);
 		next++;
+		if (after == null) {
+			concealed++;
+		} else {
+			fec++;
+		}
 		return new Frame(null, after == null ? null : after.opus(), false);
 	}
 
@@ -166,6 +176,15 @@ final class JitterBuffer {
 
 	synchronized boolean started() {
 		return started;
+	}
+
+	/** Null when nothing came since the last call. */
+	synchronized String drain() {
+		String out = received == 0 ? null : String.format(java.util.Locale.ROOT,
+				"rx %d, late %d, concealed %d, fec %d, stalls %d, buffer %d fr (spread %.0f ms)",
+				received, late, concealed, fec, stalls, target(), spread);
+		received = late = concealed = fec = stalls = 0;
+		return out;
 	}
 
 	synchronized double spread() {

@@ -27,6 +27,9 @@ final class Microphone {
 		void frame(int seq, int flags, byte[] opus, int length);
 	}
 
+	/** The capture ring: 200 ms. */
+	static final int CAPTURE_SAMPLES = VoiceWire.FRAME_SAMPLES * 10;
+
 	private final String deviceName;
 	private final VoiceSettings settings;
 	private final BooleanSupplier pushToTalk;
@@ -78,7 +81,7 @@ final class Microphone {
 
 	private long open(String name) {
 		return ALC11.alcCaptureOpenDevice(name == null || name.isEmpty() ? (CharSequence) null : name, VoiceWire.SAMPLE_RATE, AL10.AL_FORMAT_MONO16,
-				VoiceWire.FRAME_SAMPLES * 10);
+				CAPTURE_SAMPLES);
 	}
 
 	private void run() {
@@ -116,6 +119,7 @@ final class Microphone {
 				}
 				buffer.clear();
 				ALC11.alcCaptureSamples(device, buffer, VoiceWire.FRAME_SAMPLES);
+				int backlog = available;
 				buffer.get(frame);
 
 				float gain = settings.micGain;
@@ -143,6 +147,7 @@ final class Microphone {
 					seq = (seq + 1) & 0xFFFF;
 					encoder.resetState();
 				}
+				VoiceDiag.CAPTURE.read(backlog, CAPTURE_SAMPLES, now);
 				wasTalking = now;
 				talking = now;
 			}

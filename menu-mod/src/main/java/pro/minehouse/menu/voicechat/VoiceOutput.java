@@ -40,6 +40,9 @@ final class VoiceOutput {
 		volatile float x, y, z;
 		volatile int distance;
 		volatile long lastPacketAt;
+		/** Playback ran dry while the stream was playing (report). */
+		volatile int underruns;
+		boolean expecting;
 
 		Stream() throws Exception {
 			decoder = new OpusDecoder(VoiceWire.SAMPLE_RATE, 1);
@@ -56,6 +59,8 @@ final class VoiceOutput {
 	private volatile float gain = 1f;
 	private volatile java.util.function.IntFunction<Float> playerGain = id -> 1f;
 	private volatile boolean running = true;
+	/** Longest pause of the playback thread since the last report, ns. */
+	private volatile long maxLoopGapNs;
 	private volatile String failure;
 	private final String deviceName;
 	private final Thread thread;
@@ -93,6 +98,27 @@ final class VoiceOutput {
 		s.distance = distance;
 		s.lastPacketAt = System.currentTimeMillis();
 		s.jitter.put(seq, opus.length == 0 ? null : opus, (flags & VoiceWire.FLAG_END) != 0);
+	}
+
+	/** One line per speaker heard since the last call ("#id ..."), and the playback thread's worst pause. */
+	String report() {
+		StringBuilder out = new StringBuilder();
+		for (Map.Entry<Integer, Stream> e : streams.entrySet()) {
+			Stream s = e.getValue();
+			String line = s.jitter.drain();
+			int under = s.underruns;
+			s.underruns = 0;
+			if (line != null) {
+				out.append(out.isEmpty() ? "" : "; ").append('#').append(e.getKey()).append(' ').append(line)
+						.append(", underruns ").append(under);
+			}
+		}
+		if (out.isEmpty()) {
+			return null;
+		}
+		long gap = maxLoopGapNs / 1_000_000;
+		maxLoopGapNs = 0;
+		return out.append("; playback gap<=").append(gap).append(" ms").toString();
 	}
 
 	/** Who is talking now (by voice id). */
@@ -163,6 +189,7 @@ final class VoiceOutput {
 	private void loop() throws InterruptedException {
 		short[] pcm = new short[VoiceWire.FRAME_SAMPLES * 6];
 		ShortBuffer native_ = MemoryUtil.memAllocShort(pcm.length);
+		long lastTick = 0;
 		try {
 			while (running) {
 				Ears e = ears;
@@ -171,6 +198,11 @@ final class VoiceOutput {
 				AL10.alListenerfv(AL10.AL_ORIENTATION, orientation);
 
 				long now = System.currentTimeMillis();
+				long tick = System.nanoTime();
+				if (lastTick != 0) {
+					maxLoopGapNs = Math.max(maxLoopGapNs, tick - lastTick);
+				}
+				lastTick = tick;
 				for (Map.Entry<Integer, Stream> entry : streams.entrySet()) {
 					Stream s = entry.getValue();
 					if (now - s.lastPacketAt > IDLE_MS) {
@@ -204,6 +236,9 @@ final class VoiceOutput {
 		}
 
 		int queued = AL10.alGetSourcei(s.source, AL10.AL_BUFFERS_QUEUED);
+		if (queued == 0 && s.expecting) {
+			s.underruns++;
+		}
 		float volume = Math.max(0f, gain * playerGain.apply(id));
 		while (queued < QUEUED && !s.freeBuffers.isEmpty()) {
 			// Less than 40 ms left to play: a frame still missing is lost (FEC or concealment).
@@ -247,6 +282,8 @@ final class VoiceOutput {
 				s.decoder.resetState();
 			}
 		}
+
+		s.expecting = queued > 0 && s.jitter.playing();
 
 		float max = Math.max(2, s.distance);
 		AL10.alSource3f(s.source, AL10.AL_POSITION, s.x, s.y, s.z);

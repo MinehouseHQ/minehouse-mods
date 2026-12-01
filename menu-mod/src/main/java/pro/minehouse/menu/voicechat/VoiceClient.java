@@ -33,7 +33,6 @@ import pro.minehouse.menu.onboarding.Onboarding;
 public final class VoiceClient {
 	static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MinehouseMenu.MOD_ID, "voice"));
 
-	static KeyMapping settingsKey;
 	static KeyMapping muteKey;
 	static KeyMapping talkKey;
 
@@ -70,12 +69,12 @@ public final class VoiceClient {
 		// disconnect: the new server knows nothing of our old id and key, so start over on every join.
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(VoiceClient::stop));
 
-		settingsKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.minehouse.voice_settings", InputConstants.KEY_V, CATEGORY));
 		muteKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.minehouse.voice_mute", InputConstants.KEY_M, CATEGORY));
 		talkKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.minehouse.voice_talk", InputConstants.KEY_LALT, CATEGORY));
 
 		ClientTickEvents.END_CLIENT_TICK.register(VoiceClient::tick);
 		VoiceHeads.init();
+		VoiceOptionsButton.init();
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(MinehouseMenu.MOD_ID, "voice_chat"), VoiceHud::extract);
 	}
 
@@ -109,8 +108,9 @@ public final class VoiceClient {
 		return talkKey.getTranslatedKeyMessage().getString();
 	}
 
-	public static String settingsKeyName() {
-		return settingsKey.getTranslatedKeyMessage().getString();
+	/** Where the settings are: no key of their own (Timur 01.12), like every vanilla settings page. */
+	public static String settingsPath() {
+		return pro.minehouse.menu.Tr.s("Настройки → Голосовой чат", "Options → Voice Chat");
 	}
 
 	public static String muteKeyName() {
@@ -171,7 +171,7 @@ public final class VoiceClient {
 				if (mc.player != null) {
 					mc.player.sendSystemMessage(Component.literal("§aГолосовой чат MineHouse включён.§7 Тебя слышат игроки рядом. "
 							+ "Говорить: зажми " + talkKey.getTranslatedKeyMessage().getString()
-							+ ". Настройки: " + settingsKey.getTranslatedKeyMessage().getString()
+							+ ". Настройки: Esc → Настройки → Голосовой чат"
 							+ ", выключить микрофон: " + muteKey.getTranslatedKeyMessage().getString()));
 				}
 			}
@@ -247,19 +247,12 @@ public final class VoiceClient {
 		}
 
 		if (!active()) {
-			// Voice turned off by the player: V brings back the window where it is turned on.
-			if (!Onboarding.voiceWanted() && settingsKey.consumeClick() && mc.gui.screen() == null) {
-				Onboarding.openSettings();
-			}
-			while (settingsKey.consumeClick() || muteKey.consumeClick()) {
+			while (muteKey.consumeClick()) {
 				// Not on a voice server: the keys stay free for nothing; swallow presses.
 			}
 			return;
 		}
 
-		while (settingsKey.consumeClick()) {
-			mc.gui.setScreen(new VoiceScreen(mc.gui.screen()));
-		}
 		while (muteKey.consumeClick()) {
 			VoiceSettings s = VoiceSettings.get();
 			s.micOff = !s.micOff;

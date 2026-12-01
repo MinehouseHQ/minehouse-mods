@@ -66,8 +66,8 @@ final class OnboardingScreen extends Screen {
 		int y = top;
 
 		y = paragraph(first
-				? Tr.s("Два вопроса, и можно играть. Передумать: клавиша " + VoiceClient.settingsKeyName() + ".",
-						"Two questions and you're in. Change it later: press " + VoiceClient.settingsKeyName() + ".")
+				? Tr.s("Два вопроса, и можно играть. Передумать: " + VoiceClient.settingsPath() + ".",
+						"Two questions and you're in. Change it later: " + VoiceClient.settingsPath() + ".")
 				: Tr.s("Выбор сохраняется сразу после «Готово».", "Saved when you press «Done»."), left, y, w, 0xFFAAAAAA) + ROW_GAP;
 
 		if (namesRow) {
@@ -164,10 +164,10 @@ final class OnboardingScreen extends Screen {
 						: Tr.s("§fГоворить:§7 просто говори (§e" + VoiceClient.talkKeyName() + "§7 — рация)",
 								"§fTalk:§7 just speak (§e" + VoiceClient.talkKeyName() + "§7 for push-to-talk)");
 				g.text(font, talk, left + 6, keysY, 0xFFFFFFFF, false);
-				g.text(font, Tr.s("§fНастройки:§e " + VoiceClient.settingsKeyName() + "§7 · §fвыключить микрофон:§e " + VoiceClient.muteKeyName(),
-						"§fSettings:§e " + VoiceClient.settingsKeyName() + "§7 · §fmute the mic:§e " + VoiceClient.muteKeyName()), left + 6, keysY + 11, 0xFFFFFFFF, false);
+				g.text(font, Tr.s("§fНастройки:§e " + VoiceClient.settingsPath() + "§7 · §fмикрофон:§e " + VoiceClient.muteKeyName(),
+						"§fSettings:§e " + VoiceClient.settingsPath() + "§7 · §fmute:§e " + VoiceClient.muteKeyName()), left + 6, keysY + 11, 0xFFFFFFFF, false);
 			} else {
-				g.text(font, Tr.s("§7Включить потом: клавиша §e", "§7Turn it on later: press §e") + VoiceClient.settingsKeyName(),
+				g.text(font, Tr.s("§7Включить потом: §e", "§7Turn it on later: §e") + VoiceClient.settingsPath(),
 						left + 6, keysY, 0xFFFFFFFF, false);
 			}
 		}

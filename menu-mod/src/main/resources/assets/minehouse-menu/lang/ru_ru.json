@@ -9,7 +9,7 @@
   "key.minehouse.wardrobe": "Гардероб",
   "key.category.minehouse.keys": "MineHouse",
   "key.category.minehouse-menu.voice": "Голосовой чат MineHouse",
-  "key.minehouse.voice_settings": "Настройки голосового чата",
   "key.minehouse.voice_mute": "Выключить/включить микрофон",
-  "key.minehouse.voice_talk": "Говорить (рация)"
+  "key.minehouse.voice_talk": "Говорить (рация)",
+  "options.minehouse.voice": "Голосовой чат..."
 }

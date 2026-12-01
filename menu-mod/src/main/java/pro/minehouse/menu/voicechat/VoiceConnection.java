@@ -70,9 +70,25 @@ final class VoiceConnection {
 		}
 	}
 
+	private void report() {
+		String mic = VoiceDiag.CAPTURE.drain();
+		String heard = output.report();
+		if (mic == null && heard == null) {
+			return;
+		}
+		String text = (mic == null ? "" : mic) + (mic != null && heard != null ? " | " : "") + (heard == null ? "" : heard);
+		byte[] body = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+		send(VoiceWire.REPORT, java.util.Arrays.copyOf(body, Math.min(body.length, 1000)));
+	}
+
 	private void pings() {
+		long reportAt = System.currentTimeMillis() + VoiceDiag.EVERY_MS;
 		while (!closed) {
 			send(VoiceWire.PING, VoiceWire.ping(System.currentTimeMillis()));
+			if (System.currentTimeMillis() >= reportAt) {
+				reportAt += VoiceDiag.EVERY_MS;
+				report();
+			}
 			try {
 				Thread.sleep(1000);
 			} catch (InterruptedException e) {
