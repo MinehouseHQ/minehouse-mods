@@ -1502,8 +1502,13 @@ public final class UiScreen extends Screen implements Fitting {
 		}
 	}
 
+	/** {@code y} is one pixel above the text line; the 9×7 MineHouse coin sits on the digits' cap height, 1:1 pixels. */
 	private void coin(GuiGraphicsExtractor g, int x, int y, boolean ender) {
-		g.blit(RenderPipelines.GUI_TEXTURED, ender ? ENDER_COIN : COIN, x, y, 0.0F, 0.0F, UiTree.COIN, UiTree.COIN, 16, 16, 16, 16, 0xFFFFFFFF);
+		if (ender) {
+			g.blit(RenderPipelines.GUI_TEXTURED, ENDER_COIN, x, y, 0.0F, 0.0F, 8, 8, 16, 16, 16, 16, 0xFFFFFFFF);
+		} else {
+			g.blit(RenderPipelines.GUI_TEXTURED, COIN, x, y + 1, 0.0F, 0.0F, 9, 7, 9, 7, 9, 7, 0xFFFFFFFF);
+		}
 	}
 
 	private void drawMarkers(GuiGraphicsExtractor g, int mx, int my) {

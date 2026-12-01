@@ -25,7 +25,8 @@ public final class UiTree {
 	public static final int SWITCH_H = 12;
 	public static final int TABS_H = 22;
 	public static final int TAB_ICON_W = 18;
-	public static final int COIN = 8;
+	/** Width of the coin after a price; the MineHouse coin is 9×7, the Ender coin is drawn 8×8 inside it. */
+	public static final int COIN = 9;
 	public static final int COIN_GAP = 2;
 
 	/** Text widths and line breaking of the client's font. */

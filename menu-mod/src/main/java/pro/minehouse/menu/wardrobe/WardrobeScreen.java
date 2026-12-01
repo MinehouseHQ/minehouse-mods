@@ -63,7 +63,9 @@ public final class WardrobeScreen extends Screen implements WardrobeNet.FittingV
 	private static final int PAD = 8;
 	/** MineHouse Coins icon (16x16 pixel art), drawn at 8x8 next to prices and the balance. */
 	private static final Identifier COIN = Identifier.fromNamespaceAndPath("minehouse-menu", "textures/gui/coin.png");
-	private static final int COIN_SIZE = 8;
+	/** The MineHouse coin texture is 9×7 pixel art, drawn 1:1. */
+	private static final int COIN_SIZE = 9;
+	private static final int COIN_H = 7;
 	private static final int COIN_GAP = 2;
 	private static final int LEFT_W = 144;
 	private static final int RIGHT_W = 134;
@@ -458,7 +460,7 @@ public final class WardrobeScreen extends Screen implements WardrobeNet.FittingV
 	}
 
 	private static void coin(GuiGraphicsExtractor g, int x, int y) {
-		g.blit(RenderPipelines.GUI_TEXTURED, COIN, x, y, 0.0F, 0.0F, COIN_SIZE, COIN_SIZE, 16, 16, 16, 16, 0xFFFFFFFF);
+		g.blit(RenderPipelines.GUI_TEXTURED, COIN, x, y + 1, 0.0F, 0.0F, COIN_SIZE, COIN_H, COIN_SIZE, COIN_H, COIN_SIZE, COIN_H, 0xFFFFFFFF);
 	}
 
 	/** Width of a price: the number and the coin icon after it. */
