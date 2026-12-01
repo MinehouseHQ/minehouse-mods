@@ -61,6 +61,9 @@ final class CarryDemo {
 				case 280 -> shot(client, "carry-5-behind.png");
 				case 285 -> client.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
 				case 300 -> shot(client, "carry-6-front.png");
+				case 301 -> c.sendCommand("cosmetics carry @s turn");
+				case 303 -> shot(client, "carry-6b-front-turned.png");
+				case 304 -> c.sendCommand("cosmetics carry @s turn");
 				case 305 -> {
 					client.options.keyUp.setDown(true);
 					me.setYRot(me.getYRot() + 70);

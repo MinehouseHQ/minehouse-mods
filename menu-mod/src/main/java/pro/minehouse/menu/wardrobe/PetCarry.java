@@ -84,6 +84,26 @@ public final class PetCarry {
 	 * in front of the eye, its top {@code top} of that distance below the eye line. Tall and wide pets
 	 * are moved out so they show whole instead of covering the view.
 	 */
+	/** The carried pet turned round, its face to the others (wheel «Показать мордой»). */
+	public record CarryFacePayload(int player, boolean outward) implements CustomPacketPayload {
+		static final Type<CarryFacePayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(WardrobeNet.NS, "pet_carry_face"));
+		static final StreamCodec<FriendlyByteBuf, CarryFacePayload> CODEC = CustomPacketPayload.codec(CarryFacePayload::write, CarryFacePayload::new);
+
+		CarryFacePayload(FriendlyByteBuf buf) {
+			this(buf.readVarInt(), buf.readBoolean());
+		}
+
+		void write(FriendlyByteBuf buf) {
+			buf.writeVarInt(player);
+			buf.writeBoolean(outward);
+		}
+
+		@Override
+		public Type<CarryFacePayload> type() {
+			return TYPE;
+		}
+	}
+
 	public record CarryViewPayload(int player, float ahead, float top) implements CustomPacketPayload {
 		static final Type<CarryViewPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(WardrobeNet.NS, "pet_carry_view"));
 		static final StreamCodec<FriendlyByteBuf, CarryViewPayload> CODEC = CustomPacketPayload.codec(CarryViewPayload::write, CarryViewPayload::new);
@@ -142,6 +162,8 @@ public final class PetCarry {
 	private static final Map<Integer, CarryAtPayload> byDisplay = new HashMap<>();
 	/** Per player: how the carried pet is seen from their eyes; absent from an older server, the defaults apply. */
 	private static final Map<Integer, CarryViewPayload> views = new HashMap<>();
+	/** Players whose carried pet faces away from them. */
+	private static final Set<Integer> outward = new HashSet<>();
 
 	private PetCarry() {
 	}
@@ -150,12 +172,14 @@ public final class PetCarry {
 		PayloadTypeRegistry.clientboundPlay().register(CarryPayload.TYPE, CarryPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(CarryAtPayload.TYPE, CarryAtPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(CarryViewPayload.TYPE, CarryViewPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(CarryFacePayload.TYPE, CarryFacePayload.CODEC);
 		ClientPlayNetworking.registerGlobalReceiver(CarryPayload.TYPE, (payload, context) -> {
 			if (payload.carrying()) {
 				carrying.add(payload.player());
 			} else {
 				carrying.remove(payload.player());
 				views.remove(payload.player());
+				outward.remove(payload.player());
 				var old = at.remove(payload.player());
 				if (old != null) {
 					byDisplay.remove(old.display());
@@ -171,9 +195,14 @@ public final class PetCarry {
 			byDisplay.put(payload.display(), payload);
 		});
 		ClientPlayNetworking.registerGlobalReceiver(CarryViewPayload.TYPE, (payload, context) -> views.put(payload.player(), payload));
+		ClientPlayNetworking.registerGlobalReceiver(CarryFacePayload.TYPE, (payload, context) -> {
+			if (payload.outward()) outward.add(payload.player());
+			else outward.remove(payload.player());
+		});
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
 			carrying.clear();
 			views.clear();
+			outward.clear();
 			at.clear();
 			byDisplay.clear();
 		});
@@ -249,8 +278,9 @@ public final class PetCarry {
 		state.y = pos.y;
 		state.z = pos.z;
 		// Held facing its owner, tilted with the camera in first person.
-		state.entityYRot = yaw + 180;
-		state.entityXRot = PET_TILT * pitch;
+		boolean out = outward.contains(c.player());
+		state.entityYRot = out ? yaw : yaw + 180;
+		state.entityXRot = (out ? -PET_TILT : PET_TILT) * pitch;
 	}
 
 	/**
