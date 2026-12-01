@@ -49,18 +49,32 @@ final class VoiceHud {
 		}
 
 		// Timur 01.12: just the icon on a transparent background, 16 px, in a corner of the screen
-		// (bottom right unless moved in the voice settings, V). Text, if any, goes towards the middle.
+		// (bottom right unless moved in the voice settings). Text, if any, goes towards the middle.
 		int size = 16;
 		int margin = 4;
 		VoiceSettings.Corner corner = s.hudCorner == null ? VoiceSettings.Corner.BOTTOM_RIGHT : s.hudCorner;
 		int x = corner.right() ? g.guiWidth() - size - margin : margin;
 		int y = corner.bottom() ? g.guiHeight() - size - margin : margin;
+		if (corner == VoiceSettings.Corner.ABOVE_HOTBAR) {
+			// In the middle column between hearts and food, over the hotbar (22 px), the
+			// experience bar (7 px) and the level number over it, when those are shown.
+			x = g.guiWidth() / 2 - size / 2;
+			int top = g.guiHeight() - 22;
+			if (mc.gameMode != null && mc.gameMode.hasExperience()) {
+				top -= 7;
+				if (mc.player != null && mc.player.experienceLevel > 0) {
+					top -= 7;
+				}
+			}
+			y = top - size - 1;
+		}
 		if (icon != null) {
 			g.blit(RenderPipelines.GUI_TEXTURED, icon, x, y, 0f, 0f, size, size, 32, 32, 32, 32, 0xFFFFFFFF);
 		}
 		if (text != null) {
 			int w = mc.font.width(text);
-			int tx = corner.right() ? (icon != null ? x - 4 : x + size) - w : (icon != null ? x + size + 4 : x);
+			int tx = corner == VoiceSettings.Corner.ABOVE_HOTBAR ? g.guiWidth() / 2 - w / 2
+					: corner.right() ? (icon != null ? x - 4 : x + size) - w : (icon != null ? x + size + 4 : x);
 			g.text(mc.font, text, tx, y + size / 2 - 4, 0xFFFFFFFF, true);
 		}
 

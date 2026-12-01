@@ -44,7 +44,9 @@ final class VoiceOptionsButton {
 		AbstractWidget sounds = find(widgets, "options.sounds");
 		AbstractWidget skin = find(widgets, "options.skinCustomisation");
 		AbstractWidget online = find(widgets, "options.online");
-		if (sounds == null) {
+		// The screen can be laid out again (resize, re-init) with our button kept: then the gap row
+		// is taken by it, and a second one went to the corner (Timur 01.12, two buttons).
+		if (sounds == null || find(widgets, "options.minehouse.voice") != null) {
 			return;
 		}
 

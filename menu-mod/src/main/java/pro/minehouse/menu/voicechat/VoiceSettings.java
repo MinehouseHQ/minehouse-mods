@@ -20,7 +20,9 @@ public final class VoiceSettings {
 
 	/** Where the voice icon sits on screen. */
 	public enum Corner {
-		BOTTOM_RIGHT("справа внизу"), BOTTOM_LEFT("слева внизу"), TOP_RIGHT("справа вверху"), TOP_LEFT("слева вверху");
+		BOTTOM_RIGHT("справа внизу"), BOTTOM_LEFT("слева внизу"), TOP_RIGHT("справа вверху"), TOP_LEFT("слева вверху"),
+		/** Centred above the experience bar, between hearts and food (Timur 01.12). */
+		ABOVE_HOTBAR("над полоской опыта");
 
 		public final String label;
 
@@ -33,7 +35,7 @@ public final class VoiceSettings {
 		}
 
 		boolean bottom() {
-			return this == BOTTOM_RIGHT || this == BOTTOM_LEFT;
+			return this == BOTTOM_RIGHT || this == BOTTOM_LEFT || this == ABOVE_HOTBAR;
 		}
 
 		Corner next() {
