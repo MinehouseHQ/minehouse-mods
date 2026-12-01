@@ -29,7 +29,7 @@ import pro.minehouse.menu.MinehouseMenu;
  * they stand; OpenAL fades it with distance and pans it around the listener.
  */
 final class VoiceOutput {
-	private static final int QUEUED = 4;
+	private static final int QUEUED = 5;
 	private static final long IDLE_MS = 30_000;
 
 	private static final class Stream {
@@ -204,21 +204,38 @@ final class VoiceOutput {
 		}
 
 		int queued = AL10.alGetSourcei(s.source, AL10.AL_BUFFERS_QUEUED);
+		float volume = Math.max(0f, gain * playerGain.apply(id));
 		while (queued < QUEUED && !s.freeBuffers.isEmpty()) {
-			JitterBuffer.Frame frame = s.jitter.poll();
+			// Less than 40 ms left to play: a frame still missing is lost (FEC or concealment).
+			JitterBuffer.Frame frame = s.jitter.poll(queued < 2);
 			if (frame == null) {
 				break;
 			}
+			if (frame.opus() == null && frame.end()) {
+				s.decoder.resetState(); // the end marker of a phrase carries no sound
+				continue;
+			}
 			int n;
 			try {
-				n = frame.opus() == null
-						? s.decoder.decode(null, 0, 0, pcm, 0, VoiceWire.FRAME_SAMPLES, false)
-						: s.decoder.decode(frame.opus(), 0, frame.opus().length, pcm, 0, pcm.length, false);
+				if (frame.opus() != null) {
+					n = s.decoder.decode(frame.opus(), 0, frame.opus().length, pcm, 0, pcm.length, false);
+				} else if (frame.fec() != null) {
+					n = s.decoder.decode(frame.fec(), 0, frame.fec().length, pcm, 0, VoiceWire.FRAME_SAMPLES, true);
+				} else {
+					n = s.decoder.decode(null, 0, 0, pcm, 0, VoiceWire.FRAME_SAMPLES, false);
+				}
 			} catch (Exception e) {
 				n = 0;
 			}
 			if (n <= 0) {
 				continue;
+			}
+			// Volume in the samples, not AL_GAIN: OpenAL caps a source's gain at 1, and players
+			// may be turned up to 200 %. Soft clipping instead of hard wrap-around above full scale.
+			if (volume != 1f) {
+				for (int i = 0; i < n; i++) {
+					pcm[i] = soft(pcm[i] * volume);
+				}
 			}
 			native_.clear();
 			native_.put(pcm, 0, n).flip();
@@ -233,13 +250,27 @@ final class VoiceOutput {
 
 		float max = Math.max(2, s.distance);
 		AL10.alSource3f(s.source, AL10.AL_POSITION, s.x, s.y, s.z);
-		AL10.alSourcef(s.source, AL10.AL_REFERENCE_DISTANCE, Math.min(4f, max - 1));
+		// Full volume within a quarter of the range, then a straight fade to silence at its edge.
+		AL10.alSourcef(s.source, AL10.AL_REFERENCE_DISTANCE, Math.max(1f, max / 4));
 		AL10.alSourcef(s.source, AL10.AL_MAX_DISTANCE, max);
-		AL10.alSourcef(s.source, AL10.AL_GAIN, Math.max(0f, gain * playerGain.apply(id)));
+		AL10.alSourcef(s.source, AL10.AL_GAIN, 1f);
 
 		if (queued > 0 && AL10.alGetSourcei(s.source, AL10.AL_SOURCE_STATE) != AL10.AL_PLAYING) {
 			AL10.alSourcePlay(s.source);
 		}
+	}
+
+	/** Above ~80 % of full scale, bend smoothly towards it instead of clipping. */
+	static short soft(float v) {
+		float knee = 26000f;
+		float a = Math.abs(v);
+		if (a <= knee) {
+			return (short) Math.round(v);
+		}
+		float room = 32767f - knee;
+		float over = (a - knee) / room;
+		float out = knee + room * (float) Math.tanh(over);
+		return (short) Math.round(Math.copySign(out, v));
 	}
 
 	private static void release(Stream s) {

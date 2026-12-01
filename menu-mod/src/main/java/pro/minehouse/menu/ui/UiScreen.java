@@ -2124,6 +2124,16 @@ public final class UiScreen extends Screen implements Fitting {
 
 	@Override
 	public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+		if (wheel != null && wheel.voiceVolume() && scrollY != 0) {
+			float before = pro.minehouse.menu.voicechat.VoiceVolumes.get(wheel.face);
+			float after = pro.minehouse.menu.voicechat.VoiceVolumes.step(wheel.face, Math.signum(scrollY));
+			if (after != before) {
+				wheel.volumeChangedAt = System.currentTimeMillis();
+				minecraft.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
+						net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK.value(), 0.8F + 0.6F * after / pro.minehouse.menu.voicechat.VoiceVolumes.MAX, 0.4F));
+			}
+			return true;
+		}
 		for (Map.Entry<Node, Integer> e : grids.entrySet()) {
 			Node grid = e.getKey();
 			if (grid.over(x, y) && grid.maxScroll > 0) {

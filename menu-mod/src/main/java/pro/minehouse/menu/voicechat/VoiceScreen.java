@@ -66,6 +66,12 @@ final class VoiceScreen extends Screen {
 			VoiceClient.restartAudio();
 		}).bounds(left, y, w, 20).build());
 		y += 24;
+		addRenderableWidget(Button.builder(agcLabel(s), b -> {
+			s.autoGain = !s.autoGain;
+			s.save();
+			b.setMessage(agcLabel(s));
+		}).bounds(left, y, w, 20).build());
+		y += 24;
 		addRenderableWidget(Button.builder(deafLabel(s), b -> {
 			s.deafened = !s.deafened;
 			s.save();
@@ -76,7 +82,7 @@ final class VoiceScreen extends Screen {
 
 		List<VoicePayloads.Entry> others = new ArrayList<>(VoiceClient.players.values());
 		VoicePayloads.Config c = VoiceClient.config();
-		others.removeIf(e -> c != null && e.id() == c.playerId());
+		others.removeIf(e -> c != null && e.id() == c.playerId() || VoiceClient.isMusic(e));
 		others.sort((a, b) -> a.name().compareToIgnoreCase(b.name()));
 		int room = Math.max(0, (height - 30 - y) / 22);
 		for (int i = 0; i < Math.min(room * 2, others.size()); i++) {
@@ -168,5 +174,9 @@ final class VoiceScreen extends Screen {
 				set.accept(value);
 			}
 		};
+	}
+
+	private static Component agcLabel(VoiceSettings s) {
+		return Component.literal("Выравнивать громкость микрофона: " + (s.autoGain ? "да" : "нет"));
 	}
 }

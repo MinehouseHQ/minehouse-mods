@@ -14,20 +14,40 @@ class VoiceChatTest {
 	}
 
 	@Test
-	void jitterBufferOrdersAndConceals() {
+	void jitterBufferWaitsForLateFramesAndUsesFec() {
 		JitterBuffer jb = new JitterBuffer();
 		jb.put(10, b(10), false);
-		assertNull(jb.poll(), "waits for a second frame");
 		jb.put(12, b(12), false);
+		assertNull(jb.poll(true), "waits for three frames");
 		jb.put(11, b(11), false);
-		assertEquals(10, jb.poll().opus()[0]);
-		assertEquals(11, jb.poll().opus()[0]);
-		assertEquals(12, jb.poll().opus()[0]);
-		assertSame(JitterBuffer.Frame.LOST, jb.poll());
-		jb.put(14, b(14), true);
+		assertEquals(10, jb.poll(false).opus()[0]);
+		assertEquals(11, jb.poll(false).opus()[0]);
+		assertEquals(12, jb.poll(false).opus()[0]);
+		assertNull(jb.poll(false), "13 may still come: wait while the card has audio");
+		jb.put(14, b(14), false);
+		JitterBuffer.Frame lost = jb.poll(true);
+		assertNull(lost.opus(), "starving: 13 is lost");
+		assertEquals(14, lost.fec()[0], "rebuilt from 14's FEC copy");
+		jb.put(13, b(13), false); // too late now
+		assertEquals(14, jb.poll(false).opus()[0]);
+		jb.put(15, b(15), true);
 		jb.put(9, b(9), false); // too late
-		assertEquals(14, jb.poll().opus()[0]);
+		assertEquals(15, jb.poll(false).opus()[0]);
 		assertFalse(jb.playing());
+	}
+
+	@Test
+	void lateFrameStillPlaysWhenItArrivesInTime() {
+		JitterBuffer jb = new JitterBuffer();
+		for (int i = 0; i < 3; i++) {
+			jb.put(i, b(i), false);
+		}
+		for (int i = 0; i < 3; i++) {
+			assertEquals(i, jb.poll(false).opus()[0]);
+		}
+		assertNull(jb.poll(false));
+		jb.put(3, b(3), false);
+		assertEquals(3, jb.poll(false).opus()[0]);
 	}
 
 	@Test
@@ -36,24 +56,54 @@ class VoiceChatTest {
 		jb.put(65535, b(1), false);
 		jb.put(0, b(2), false);
 		jb.put(1, b(3), true);
-		assertEquals(1, jb.poll().opus()[0]);
-		assertEquals(2, jb.poll().opus()[0]);
-		assertEquals(3, jb.poll().opus()[0]);
-		assertNull(jb.poll());
+		assertEquals(1, jb.poll(false).opus()[0]);
+		assertEquals(2, jb.poll(false).opus()[0]);
+		assertEquals(3, jb.poll(false).opus()[0]);
+		assertNull(jb.poll(true));
 	}
 
 	@Test
 	void jitterBufferGivesUpAfterLongSilence() {
 		JitterBuffer jb = new JitterBuffer();
-		jb.put(1, b(1), false);
-		jb.put(2, b(2), false);
-		jb.poll();
-		jb.poll();
-		for (int i = 0; i < JitterBuffer.MAX_LOST; i++) {
-			assertSame(JitterBuffer.Frame.LOST, jb.poll());
+		for (int i = 1; i <= 3; i++) {
+			jb.put(i, b(i), false);
 		}
-		assertNull(jb.poll());
+		for (int i = 1; i <= 3; i++) {
+			assertEquals(i, jb.poll(false).opus()[0]);
+		}
+		for (int i = 0; i < JitterBuffer.MAX_LOST; i++) {
+			assertNull(jb.poll(true).opus());
+		}
+		assertNull(jb.poll(true));
 		assertFalse(jb.playing());
+	}
+
+	@Test
+	void autoGainLiftsQuietSpeechAndNeverClips() {
+		AutoGain agc = new AutoGain();
+		short[] quiet = new short[960];
+		for (int k = 0; k < 50; k++) {
+			for (int i = 0; i < quiet.length; i++) {
+				quiet[i] = (short) (Math.sin(i * 0.1) * 600);
+			}
+			agc.process(quiet, quiet.length, true);
+		}
+		int peak = 0;
+		for (short v : quiet) {
+			peak = Math.max(peak, Math.abs(v));
+		}
+		assertTrue(peak > 2000, "quiet voice got louder: " + peak);
+
+		short[] loud = new short[960];
+		for (int k = 0; k < 5; k++) {
+			for (int i = 0; i < loud.length; i++) {
+				loud[i] = (short) (Math.sin(i * 0.1) * 32000);
+			}
+			agc.process(loud, loud.length, true);
+		}
+		for (short v : loud) {
+			assertTrue(Math.abs(v) <= 32000);
+		}
 	}
 
 	@Test

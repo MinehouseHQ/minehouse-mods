@@ -41,6 +41,8 @@ final class UiWheel {
 	final String item, model;
 	final String name;
 	final List<Slot> slots = new ArrayList<>();
+	/** When the mouse wheel last changed the volume: the percentage flashes. */
+	long volumeChangedAt;
 
 	UiWheel(JsonObject json) {
 		UUID uuid = null;
@@ -61,6 +63,12 @@ final class UiWheel {
 						UiTree.str(s, "model", null), s.has("click") && s.get("click").isJsonObject() ? s.getAsJsonObject("click") : null));
 			}
 		}
+	}
+
+	/** A player's wheel while our voice chat is on: the mouse wheel sets their voice volume. */
+	boolean voiceVolume() {
+		return face != null && pro.minehouse.menu.voicechat.VoiceVolumes.available()
+				&& !face.equals(Minecraft.getInstance().player == null ? null : Minecraft.getInstance().player.getUUID());
 	}
 
 	/** Middle of slot {@code i} relative to the wheel's middle: clockwise from the top. */
@@ -118,6 +126,17 @@ final class UiWheel {
 			pose.popMatrix();
 		}
 
+		// Voice volume as an arc round the face: a full circle is 200 %, the notch at the bottom 100 %.
+		boolean volume = voiceVolume();
+		float vol = volume ? pro.minehouse.menu.voicechat.VoiceVolumes.get(face) : 0;
+		if (volume) {
+			int vr = CENTER / 2 + 5;
+			int filled = vol <= 0 ? 0xFFEF4444 : vol > 1.001f ? 0xFFF59E0B : 0xFF22C55E;
+			arc(g, vr, 1f, 0x40FFFFFF, 2);
+			arc(g, vr, vol / pro.minehouse.menu.voicechat.VoiceVolumes.MAX, filled, 3);
+			g.fill(-1, vr - 2, 1, vr + 3, 0xFFFFFFFF);
+		}
+
 		// The face on a dark disc in the middle.
 		int c = CENTER / 2;
 		UiScreen.card(g, -c, -c, c, c, 0xF209090B, Theme.BORDER);
@@ -132,6 +151,14 @@ final class UiWheel {
 				g.item(center, -8, -8);
 				pose.popMatrix();
 			}
+		}
+		if (volume) {
+			boolean flash = System.currentTimeMillis() - volumeChangedAt < 600;
+			String pct = Math.round(vol * 100) + "%";
+			int pw = font.width(pct);
+			int py = CENTER / 2 + 10;
+			UiScreen.card(g, -pw / 2 - 4, py - 2, pw / 2 + 4, py + 10, 0xF209090B, flash ? Theme.ACCENT : Theme.BORDER);
+			g.centeredText(font, Component.literal(pct), 0, py, vol <= 0 ? 0xFFEF4444 : Theme.FG);
 		}
 		pose.popMatrix();
 
@@ -156,6 +183,27 @@ final class UiWheel {
 			int w = font.width(n);
 			UiScreen.card(g, cx - w / 2 - 8, y, cx + w / 2 + 8, y + 18, Theme.CARD, Theme.BORDER);
 			g.centeredText(font, n, cx, y + 5, Theme.FG);
+		}
+
+		if (volume && hover < 0) {
+			Component hint = Component.literal("\u2195 Колёсико мыши — громкость голоса");
+			int hw = font.width(hint);
+			int hy = y + 22;
+			UiScreen.card(g, cx - hw / 2 - 6, hy, cx + hw / 2 + 6, hy + 14, Theme.CARD, Theme.BORDER);
+			g.centeredText(font, hint, cx, hy + 3, Theme.MUTED);
+		}
+	}
+
+	/** Part of a circle of radius r (from the top, clockwise), {@code size} pixels thick dots. */
+	private static void arc(GuiGraphicsExtractor g, int r, float part, int color, int size) {
+		int n = (int) (2 * Math.PI * r / 1.5);
+		int upto = Math.round(n * Mth.clamp(part, 0, 1));
+		int h = size / 2;
+		for (int i = 0; i < upto; i++) {
+			double a = -Math.PI / 2 + 2 * Math.PI * i / n;
+			int x = (int) Math.round(Math.cos(a) * r);
+			int y = (int) Math.round(Math.sin(a) * r);
+			g.fill(x - h, y - h, x - h + size, y - h + size, color);
 		}
 	}
 

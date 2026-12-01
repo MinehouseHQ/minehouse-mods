@@ -44,6 +44,8 @@ public final class VoiceClient {
 	private static VoiceOutput output;
 	private static Microphone microphone;
 	private static boolean helloSent;
+	/** When the last hello went out, for asking again when the voice server stops answering. */
+	private static long helloAt;
 
 	private VoiceClient() {
 	}
@@ -63,6 +65,9 @@ public final class VoiceClient {
 			p.add().forEach(e -> players.put(e.id(), e));
 		});
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> stop());
+		// Through the proxy a server restart moves us to another server and back without a
+		// disconnect: the new server knows nothing of our old id and key, so start over on every join.
+		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(VoiceClient::stop));
 
 		settingsKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.minehouse.voice_settings", InputConstants.KEY_V, CATEGORY));
 		muteKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.minehouse.voice_mute", InputConstants.KEY_M, CATEGORY));
@@ -124,7 +129,7 @@ public final class VoiceClient {
 				s.save();
 				Minecraft mc = Minecraft.getInstance();
 				if (mc.player != null) {
-					mc.player.sendSystemMessage(Component.literal("§a🎤 Голосовой чат MineHouse включён.§7 Тебя слышат игроки рядом. "
+					mc.player.sendSystemMessage(Component.literal("§aГолосовой чат MineHouse включён.§7 Тебя слышат игроки рядом. "
 							+ "Настройки: " + settingsKey.getTranslatedKeyMessage().getString()
 							+ ", выключить микрофон: " + muteKey.getTranslatedKeyMessage().getString()));
 				}
@@ -186,8 +191,17 @@ public final class VoiceClient {
 			return;
 		}
 
+		// Silent for 10 s (the voice server restarted, we lost our session): say hello again,
+		// the answer brings a new id and key and configure() reconnects.
+		VoiceConnection conn = connection;
+		long now = System.currentTimeMillis();
+		if (helloSent && conn != null && !conn.connected() && now - helloAt > 10_000) {
+			helloSent = false;
+		}
+
 		if (!helloSent && ClientPlayNetworking.canSend(VoicePayloads.Hello.TYPE)) {
 			helloSent = true;
+			helloAt = now;
 			ClientPlayNetworking.send(new VoicePayloads.Hello(VoiceWire.PROTOCOL));
 		}
 
@@ -206,7 +220,7 @@ public final class VoiceClient {
 			s.micOff = !s.micOff;
 			s.save();
 			sendState();
-			mc.player.sendOverlayMessage(Component.literal(s.micOff ? "§c🎤 Микрофон выключен" : "§a🎤 Микрофон включён"));
+			mc.player.sendOverlayMessage(Component.literal(s.micOff ? "§cМикрофон выключен" : "§aМикрофон включён"));
 		}
 
 		Vec3 eye = mc.player.getEyePosition();
@@ -219,12 +233,21 @@ public final class VoiceClient {
 		if (o != null) {
 			o.ears(new VoiceOutput.Ears(eye.x, eye.y, eye.z, (float) f.x, (float) f.y, (float) f.z, (float) up.x, (float) up.y, (float) up.z));
 			VoiceSettings s = VoiceSettings.get();
-			float mcVolume = mc.options.getSoundSourceVolume(SoundSource.MASTER) * mc.options.getSoundSourceVolume(SoundSource.VOICE);
-			o.gain(s.deafened ? 0f : s.volume * mcVolume, id -> {
+			float voice = s.volume * mc.options.getSoundSourceVolume(SoundSource.VOICE);
+			float records = mc.options.getSoundSourceVolume(SoundSource.RECORDS);
+			o.gain(s.deafened ? 0f : mc.options.getSoundSourceVolume(SoundSource.MASTER), id -> {
 				VoicePayloads.Entry e = players.get(id);
-				return e == null ? 1f : s.volumeOf(e.uuid());
+				if (e == null) {
+					return voice;
+				}
+				return isMusic(e) ? records : voice * s.volumeOf(e.uuid());
 			});
 		}
+	}
+
+	/** A music disc playing in a jukebox (minehouse-discs), not a player: names start with ♪. */
+	static boolean isMusic(VoicePayloads.Entry e) {
+		return e.name().startsWith("\u266A");
 	}
 
 	private static void closeAudio() {

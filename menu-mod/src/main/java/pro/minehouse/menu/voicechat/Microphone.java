@@ -33,6 +33,7 @@ final class Microphone {
 	private final BooleanSupplier allowed;
 	private final Sink sink;
 	private final Activation activation = new Activation();
+	private final AutoGain autoGain = new AutoGain();
 	private volatile boolean running = true;
 	private volatile boolean talking;
 	private volatile float levelDb = -100f;
@@ -95,11 +96,11 @@ final class Microphone {
 			ALC11.alcCaptureStart(device);
 
 			OpusEncoder encoder = new OpusEncoder(VoiceWire.SAMPLE_RATE, 1, OpusApplication.OPUS_APPLICATION_VOIP);
-			encoder.setBitrate(28_000);
-			encoder.setComplexity(5);
+			encoder.setBitrate(32_000);
+			encoder.setComplexity(8);
 			encoder.setSignalType(OpusSignal.OPUS_SIGNAL_VOICE);
 			encoder.setUseInbandFEC(true);
-			encoder.setPacketLossPercent(5);
+			encoder.setPacketLossPercent(10);
 
 			short[] frame = new short[VoiceWire.FRAME_SAMPLES];
 			byte[] opus = new byte[1275];
@@ -130,6 +131,9 @@ final class Microphone {
 				boolean wants = settings.mode == VoiceSettings.Mode.PUSH_TO_TALK ? pushToTalk.getAsBoolean() : voiceOn;
 				boolean now = wants && allowed.getAsBoolean();
 
+				if (now && settings.autoGain) {
+					autoGain.process(frame, frame.length, db > settings.thresholdDb);
+				}
 				if (now) {
 					int n = encoder.encode(frame, 0, VoiceWire.FRAME_SAMPLES, opus, 0, opus.length);
 					sink.frame(seq, 0, opus, n);

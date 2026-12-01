@@ -32,6 +32,8 @@ public final class VoiceSettings {
 	public volatile boolean deafened;
 	/** By player UUID, 0..2. */
 	public Map<String, Float> playerVolume = new HashMap<>();
+	/** Evens out the mic level (AutoGain); on unless turned off in the settings. */
+	public boolean autoGain = true;
 	public volatile boolean hintShown;
 
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
