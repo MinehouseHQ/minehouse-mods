@@ -143,6 +143,7 @@ public final class ShipClient {
 
 	static void receive(ShipPayloads.Shape shape) {
 		SHIPS.put(shape.id(), build(shape));
+		ShipDeck.reshaped(shape.id());
 	}
 
 	static void receive(ShipPayloads.Turn turn) {
@@ -278,6 +279,7 @@ public final class ShipClient {
 	static void receive(ShipPayloads.Gone gone) {
 		ABOARD.values().removeIf(a -> a.ship == gone.id());
 		SHIPS.remove(gone.id());
+		ShipDeck.gone(gone.id());
 		if (piloting != null && piloting.id == gone.id()) {
 			setPiloting(null);
 		}
@@ -286,6 +288,7 @@ public final class ShipClient {
 	static void clear() {
 		ABOARD.clear();
 		SHIPS.clear();
+		ShipDeck.clear();
 		ridingShip = -1;
 		setPiloting(null);
 	}
@@ -698,8 +701,24 @@ public final class ShipClient {
 				s.steps--;
 			}
 		}
-		// After the ships moved: riders go where their ship is now.
+		// After the ships moved: riders go where their ship is now, and who walks on one goes with it.
 		placeRiders(mc);
+		ShipDeck.afterShips(mc);
+	}
+
+	/** The ships this client knows, by id. */
+	static Map<Integer, Ship> known() {
+		return SHIPS;
+	}
+
+	/** Where ship {@code s} is drawn at the end of this tick, for walking on it ({@link ShipDeck}). */
+	static Vec3 deckPos(Minecraft mc, Ship s) {
+		return drawAt(mc, s, 1f);
+	}
+
+	/** How ship {@code s} is turned at the end of this tick, as drawn. */
+	static org.joml.Quaternionf deckRot(Minecraft mc, Ship s) {
+		return s.rot;
 	}
 
 	/** The ship displays this model draws instead. */

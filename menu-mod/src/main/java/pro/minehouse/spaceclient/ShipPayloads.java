@@ -147,6 +147,22 @@ public final class ShipPayloads {
 		}
 	}
 
+	/** You walk on this ship (Timur 30.11, like Sable): your client carries you with it and you collide with its blocks. */
+	public record OnDeck(int id, float x, float y, float z) implements CustomPacketPayload {
+		public static final Type<OnDeck> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "ship_aboard"));
+		public static final StreamCodec<FriendlyByteBuf, OnDeck> CODEC = StreamCodec.of((buf, a) -> {
+			buf.writeVarInt(a.id);
+			buf.writeFloat(a.x);
+			buf.writeFloat(a.y);
+			buf.writeFloat(a.z);
+		}, buf -> new OnDeck(buf.readVarInt(), buf.readFloat(), buf.readFloat(), buf.readFloat()));
+
+		@Override
+		public Type<OnDeck> type() {
+			return TYPE;
+		}
+	}
+
 	/**
 	 * Who rides ship {@code id} and where: for each rider, the id of their seat entity and its spot in ship
 	 * space (three floats each in {@code spots}). Clients put riders there on the ship as they draw it, not
@@ -315,6 +331,7 @@ public final class ShipPayloads {
 		PayloadTypeRegistry.clientboundPlay().register(Pilot.TYPE, Pilot.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Correct.TYPE, Correct.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Crew.TYPE, Crew.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(OnDeck.TYPE, OnDeck.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Move.TYPE, Move.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Lifts.TYPE, Lifts.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(GlueBoxes.TYPE, GlueBoxes.CODEC);

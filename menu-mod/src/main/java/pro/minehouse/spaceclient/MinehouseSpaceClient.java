@@ -21,6 +21,7 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Correct.TYPE, (payload, context) -> ShipClient.receive(payload));
 		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Crew.TYPE, (payload, context) -> ShipClient.receive(payload));
 		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Move.TYPE, (payload, context) -> ShipClient.receive(payload));
+		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.OnDeck.TYPE, (payload, context) -> ShipDeck.board(payload.id(), new net.minecraft.world.phys.Vec3(payload.x(), payload.y(), payload.z())));
 		ShipClient.rollKey = net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.registerKeyMapping(new net.minecraft.client.KeyMapping(
 				"key.minehouse.ship_roll", com.mojang.blaze3d.platform.InputConstants.KEY_R, pro.minehouse.menu.wardrobe.Wardrobe.CATEGORY));
 		ShipClient.matchKey = net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.registerKeyMapping(new net.minecraft.client.KeyMapping(
@@ -52,6 +53,27 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 		}
 		if ("ride".equals(System.getProperty("minehouse.selftest"))) {
 			rideDemo();
+		}
+		if ("deck".equals(System.getProperty("minehouse.selftest"))) {
+			// -Pselftest=deck -Pusername=Alex with runShipDemo -Pdemo=deck: walking on the pilot's ship ("Deck N:" lines
+			// from ShipDeck), seen from behind for ffmpeg.
+			ClientTickEvents.END_CLIENT_TICK.register(client -> {
+				if (client.player == null) {
+					return;
+				}
+				if (!client.gui.hud.isHidden()) {
+					client.gui.hud.toggle();
+				}
+				client.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK);
+				// Walks to and fro on the deck: a second forward, a second back.
+				int t = client.player.tickCount % 20;
+				client.options.keyUp.setDown(ShipDeck.deck() >= 0 && t < 10);
+				client.options.keyDown.setDown(ShipDeck.deck() >= 0 && t >= 10);
+				if (client.player.tickCount % 5 == 0) {
+					org.slf4j.LoggerFactory.getLogger("minehouse-space-client").info("Walker {}: deck {}, at {}, ground {}", client.player.tickCount,
+							ShipDeck.deck(), client.player.position(), client.player.onGround());
+				}
+			});
 		}
 		if ("takeoff".equals(System.getProperty("minehouse.selftest"))) {
 			takeoffDemo();

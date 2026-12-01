@@ -3,6 +3,7 @@
   "package": "pro.minehouse.spaceclient.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "ShipDeckCollideMixin",
     "WalkEntityMixin",
     "WalkLivingMixin",
     "WalkPlayerMixin",
