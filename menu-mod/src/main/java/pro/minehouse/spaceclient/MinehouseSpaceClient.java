@@ -33,6 +33,18 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.GlueBoxes.TYPE, (payload, context) -> GlueClient.receive(payload));
 		ClientTickEvents.END_CLIENT_TICK.register(GlueClient::tick);
 		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Lod.TYPE, (payload, context) -> SpaceLodClient.receive(payload));
+		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Page.TYPE, (payload, context) ->
+				context.client().gui.setScreen(new PageScreen(payload.title(), payload.body())));
+		// The ship's log (Space mod's Records): what you found out on the planets.
+		net.minecraft.client.KeyMapping logKey = net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.registerKeyMapping(new net.minecraft.client.KeyMapping(
+				"key.minehouse.ship_log", com.mojang.blaze3d.platform.InputConstants.KEY_N, pro.minehouse.menu.wardrobe.Wardrobe.CATEGORY));
+		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			while (logKey.consumeClick()) {
+				if (client.player != null && client.gui.screen() == null && ClientPlayNetworking.canSend(ShipPayloads.OpenLog.TYPE)) {
+					ClientPlayNetworking.send(new ShipPayloads.OpenLog());
+				}
+			}
+		});
 		LevelRenderEvents.COLLECT_SUBMITS.register(GlueClient::submit);
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
 			ShipClient.clear();

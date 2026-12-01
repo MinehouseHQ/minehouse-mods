@@ -11,5 +11,6 @@
   "key.category.minehouse-menu.voice": "Голосовой чат MineHouse",
   "key.minehouse.voice_mute": "Выключить/включить микрофон",
   "key.minehouse.voice_talk": "Говорить (рация)",
-  "options.minehouse.voice": "Голосовой чат..."
+  "options.minehouse.voice": "Голосовой чат...",
+  "key.minehouse.ship_log": "Бортовой журнал"
 }

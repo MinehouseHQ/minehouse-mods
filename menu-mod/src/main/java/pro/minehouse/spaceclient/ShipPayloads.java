@@ -323,7 +323,34 @@ public final class ShipPayloads {
 		}
 	}
 
+	/** A page of text to read in its own window: a Stargazers' record or the ship's log (Records). */
+	public record Page(String title, String body) implements CustomPacketPayload {
+		public static final Type<Page> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "page"));
+		public static final StreamCodec<FriendlyByteBuf, Page> CODEC = StreamCodec.of((buf, p) -> {
+			buf.writeUtf(p.title, 256);
+			buf.writeUtf(p.body, 32767);
+		}, buf -> new Page(buf.readUtf(256), buf.readUtf(32767)));
+
+		@Override
+		public Type<Page> type() {
+			return TYPE;
+		}
+	}
+
+	/** From a client: open my ship's log (its key). */
+	public record OpenLog() implements CustomPacketPayload {
+		public static final Type<OpenLog> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "open_log"));
+		public static final StreamCodec<FriendlyByteBuf, OpenLog> CODEC = StreamCodec.unit(new OpenLog());
+
+		@Override
+		public Type<OpenLog> type() {
+			return TYPE;
+		}
+	}
+
 	static void register() {
+		PayloadTypeRegistry.clientboundPlay().register(Page.TYPE, Page.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(OpenLog.TYPE, OpenLog.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Shape.TYPE, Shape.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Turn.TYPE, Turn.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Gone.TYPE, Gone.CODEC);

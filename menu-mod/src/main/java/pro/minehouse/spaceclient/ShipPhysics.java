@@ -261,12 +261,13 @@ public final class ShipPhysics {
 		if (!s.space) {
 			return;
 		}
+		Planets.Body near = Planets.near(s.pos);
 		Vec3 down = Planets.down(s.pos);
 		if (down == null) {
 			s.gravity = 0;
 			s.drag = SPACE_DRAG;
 		} else {
-			s.gravity = MOON_GRAVITY;
+			s.gravity = near.gravity();
 			s.drag = DRAG;
 			s.down = down;
 		}
@@ -278,8 +279,11 @@ public final class ShipPhysics {
 	 * ship (or player): the face one is over is the ground, whichever of the six it is. Must match the Space mod.
 	 */
 	public static final class Planets {
-		/** A planet: its middle (a block's middle), half its side to where its ground lies on average, how far over that it pulls. */
-		public record Body(String name, double x, double y, double z, int half, double reach) {
+		/**
+		 * A planet: its middle (a block's middle), half its side to where its ground lies on average, how far over that it
+		 * pulls, and how hard (blocks/tick², for ships; players fall {@link #gravity}/{@link #GRAVITY} times as fast as at home).
+		 */
+		public record Body(String name, double x, double y, double z, int half, double reach, double gravity) {
 			/** How far out of the cube p is, along the face it is over (negative inside). */
 			public double over(Vec3 p) {
 				return Math.max(Math.abs(p.x - x), Math.max(Math.abs(p.y - y), Math.abs(p.z - z))) - half;
@@ -291,20 +295,32 @@ public final class ShipPhysics {
 			}
 		}
 
-		public static final Body MOON = new Body("Луна" /* ru-only: internal id */, 700.5, 60.5, -1100.5, 64, 90);
-		public static final java.util.List<Body> ALL = java.util.List.of(MOON);
+		public static final Body MOON = new Body("moon", 700.5, 60.5, -1100.5, 64, 90, MOON_GRAVITY);
+		/**
+		 * The Sand Glasses (Timur 01.12, planets with a schedule): two small planets one over the other, sand pours from
+		 * one to the other and back every half cycle (SandGlass in the Space mod).
+		 */
+		public static final Body GLASS_UP = new Body("glass_up", 1300.5, 140.5, -1100.5, 16, 34, 0.012);
+		public static final Body GLASS_DOWN = new Body("glass_down", 1300.5, 40.5, -1100.5, 16, 34, 0.012);
+		/** The Forge: small and heavy, basalt and magma, with geysers that blow on a schedule (Geysers in the Space mod). */
+		public static final Body FORGE = new Body("forge", 1000.5, 60.5, -700.5, 20, 45, 0.035);
+		public static final java.util.List<Body> ALL = java.util.List.of(MOON, GLASS_UP, GLASS_DOWN, FORGE);
 
 		private Planets() {
 		}
 
 		/** The planet p is in reach of, or null. */
 		public static Body near(Vec3 p) {
+			Body best = null;
+			double bestOver = Double.MAX_VALUE;
 			for (Body b : ALL) {
-				if (b.over(p) < b.reach) {
-					return b;
+				double over = b.over(p);
+				if (over < b.reach && over < bestOver) {
+					best = b;
+					bestOver = over;
 				}
 			}
-			return null;
+			return best;
 		}
 
 		/** Which way is down at p: into the nearest face of the planet it is near, or null out in space. */

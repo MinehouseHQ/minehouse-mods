@@ -11,5 +11,6 @@
   "key.category.minehouse-menu.voice": "MineHouse voice chat",
   "key.minehouse.voice_mute": "Toggle microphone",
   "key.minehouse.voice_talk": "Push to talk",
-  "options.minehouse.voice": "Voice Chat..."
+  "options.minehouse.voice": "Voice Chat...",
+  "key.minehouse.ship_log": "Ship's log"
 }
