@@ -1,6 +1,6 @@
 {
   "intro": {
-    "subtitle": "Рождается новая вселенная",
+    "subtitle": "subtitles.minehouse-rift.intro",
     "sounds": [{ "name": "minehouse-rift:intro", "stream": true }]
   },
   "vision": {

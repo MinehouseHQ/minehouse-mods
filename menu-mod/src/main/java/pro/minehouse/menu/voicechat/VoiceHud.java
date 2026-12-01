@@ -1,5 +1,6 @@
 package pro.minehouse.menu.voicechat;
 
+import pro.minehouse.menu.Tr;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -35,13 +36,13 @@ final class VoiceHud {
 		String text = null;
 		if (VoiceClient.muted()) {
 			icon = MIC_OFF;
-			text = "§cголос выключен модератором";
+			text = Tr.s("§cголос выключен модератором", "§cvoice muted by a moderator");
 		} else if (s.deafened) {
 			icon = DEAFENED;
 		} else if (s.micOff) {
 			icon = MIC_OFF;
 		} else if (c != null && !c.connected()) {
-			text = "§eнет связи с голосовым сервером";
+			text = Tr.s("§eнет связи с голосовым сервером", "§eno connection to the voice server");
 		} else if (mic != null && mic.failure() != null) {
 			text = "§e" + mic.failure();
 		} else if (mic != null && mic.talking()) {

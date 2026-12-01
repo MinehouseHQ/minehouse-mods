@@ -29,6 +29,7 @@ import net.minecraft.network.chat.Component;
  * properties on the right. The world stays visible above; K or Esc hides the panel so the admin
  * can fly around, K brings it back. Every change goes to the server, which answers with the show.
  */
+// ru-only-file: the show editor is an admin authoring tool; shows are written in Russian (like show errors)
 public final class EditorScreen extends Screen {
 	private static final int PANEL_W = 184;
 	private static final int LABEL_W = 62;

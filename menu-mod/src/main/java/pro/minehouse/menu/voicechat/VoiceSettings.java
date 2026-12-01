@@ -1,5 +1,6 @@
 package pro.minehouse.menu.voicechat;
 
+import pro.minehouse.menu.Tr;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -20,14 +21,21 @@ public final class VoiceSettings {
 
 	/** Where the voice icon sits on screen. */
 	public enum Corner {
-		BOTTOM_RIGHT("справа внизу"), BOTTOM_LEFT("слева внизу"), TOP_RIGHT("справа вверху"), TOP_LEFT("слева вверху"),
+		BOTTOM_RIGHT("справа внизу", "bottom right"), BOTTOM_LEFT("слева внизу", "bottom left"), TOP_RIGHT("справа вверху", "top right"),
+		TOP_LEFT("слева вверху", "top left"),
 		/** Centred above the experience bar, between hearts and food (Timur 01.12). */
-		ABOVE_HOTBAR("над полоской опыта");
+		ABOVE_HOTBAR("над полоской опыта", "above the experience bar");
 
-		public final String label;
+		private final String ru;
+		private final String en;
 
-		Corner(String label) {
-			this.label = label;
+		Corner(String ru, String en) {
+			this.ru = ru;
+			this.en = en;
+		}
+
+		public String label() {
+			return Tr.s(ru, en);
 		}
 
 		boolean right() {

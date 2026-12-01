@@ -1,5 +1,6 @@
 package pro.minehouse.spaceclient;
 
+import pro.minehouse.menu.Tr;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
@@ -19,7 +20,7 @@ public final class LiftScreen extends Screen {
 	private Slider slider;
 
 	public LiftScreen(BlockPos lift, float speed) {
-		super(Component.literal("Гравитационный лифт"));
+		super(Component.literal(Tr.s("Гравитационный лифт", "Gravity lift")));
 		this.lift = lift;
 		this.speed = speed;
 	}
@@ -30,7 +31,7 @@ public final class LiftScreen extends Screen {
 		int left = (width - w) / 2;
 		int y = height / 2 - 20;
 		slider = addRenderableWidget(new Slider(left, y, w, (speed + 1) / 2));
-		addRenderableWidget(Button.builder(Component.literal("Готово"), b -> onClose()).bounds(left + w / 2 - 50, y + 30, 100, 20).build());
+		addRenderableWidget(Button.builder(Component.literal(Tr.s("Готово", "Done")), b -> onClose()).bounds(left + w / 2 - 50, y + 30, 100, 20).build());
 	}
 
 	@Override
@@ -45,7 +46,7 @@ public final class LiftScreen extends Screen {
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
 		g.centeredText(font, title.getString(), width / 2, height / 2 - 48, 0xFFFFFFFF);
-		g.centeredText(font, "§7Колесо мыши или ползунок. Shift в лифте: в другую сторону", width / 2, height / 2 + 36 + 20, 0xFFFFFFFF);
+		g.centeredText(font, Tr.s("§7Колесо мыши или ползунок. Shift в лифте: в другую сторону", "§7Mouse wheel or the slider. Shift in the lift: the other way"), width / 2, height / 2 + 36 + 20, 0xFFFFFFFF);
 		super.extractRenderState(g, mouseX, mouseY, a);
 	}
 
@@ -56,8 +57,8 @@ public final class LiftScreen extends Screen {
 
 	static String label(float speed) {
 		int pct = Math.round(speed * 100);
-		String what = pct > 0 ? "отталкивает" : pct < 0 ? "притягивает" : "держит на месте";
-		return "Скорость: " + Math.abs(pct) + "% (" + what + ")";
+		String what = pct > 0 ? Tr.s("отталкивает", "pushes away") : pct < 0 ? Tr.s("притягивает", "pulls in") : Tr.s("держит на месте", "holds in place");
+		return Tr.s("Скорость: ", "Speed: ") + Math.abs(pct) + "% (" + what + ")";
 	}
 
 	private final class Slider extends AbstractSliderButton {

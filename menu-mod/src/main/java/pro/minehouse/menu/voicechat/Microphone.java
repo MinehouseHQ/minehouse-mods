@@ -1,5 +1,6 @@
 package pro.minehouse.menu.voicechat;
 
+import pro.minehouse.menu.Tr;
 import java.nio.ShortBuffer;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -94,7 +95,7 @@ final class Microphone {
 				device = open(null);
 			}
 			if (device == 0) {
-				failure = "микрофон не найден";
+				failure = Tr.s("микрофон не найден", "microphone not found");
 				return;
 			}
 			ALC11.alcCaptureStart(device);
@@ -157,7 +158,7 @@ final class Microphone {
 				talking = now;
 			}
 		} catch (Throwable e) {
-			failure = "ошибка микрофона: " + e;
+			failure = Tr.s("ошибка микрофона: ", "microphone error: ") + e;
 			MinehouseMenu.LOG.warn("Voice: microphone failed", e);
 		} finally {
 			noise.close();

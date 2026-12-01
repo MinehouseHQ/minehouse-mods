@@ -17,6 +17,7 @@ import com.google.gson.JsonPrimitive;
  * script leaves them out), how to turn a field's text box back into JSON, what a new one looks
  * like, which track it goes to and its colour on the timeline. The server checks everything again.
  */
+// ru-only-file: the show editor is an admin authoring tool; shows are written in Russian (like show errors)
 public final class CueSchema {
 	private static final Gson GSON = new Gson();
 

@@ -1,5 +1,6 @@
 package pro.minehouse.menu.voicechat;
 
+import pro.minehouse.menu.Tr;
 import java.nio.IntBuffer;
 import java.nio.ShortBuffer;
 import java.util.ArrayDeque;
@@ -148,17 +149,17 @@ final class VoiceOutput {
 				device = ALC10.alcOpenDevice((CharSequence) null);
 			}
 			if (device == 0) {
-				failure = "нет устройства вывода звука";
+				failure = Tr.s("нет устройства вывода звука", "no audio output device");
 				return;
 			}
 			ALCCapabilities alc = ALC.createCapabilities(device);
 			if (!alc.ALC_EXT_thread_local_context) {
-				failure = "OpenAL без ALC_EXT_thread_local_context";
+				failure = Tr.s("OpenAL без ALC_EXT_thread_local_context", "OpenAL without ALC_EXT_thread_local_context");
 				return;
 			}
 			context = ALC10.alcCreateContext(device, (IntBuffer) null);
 			if (context == 0 || !EXTThreadLocalContext.alcSetThreadContext(context)) {
-				failure = "не удалось создать звуковой контекст";
+				failure = Tr.s("не удалось создать звуковой контекст", "couldn't create an audio context");
 				return;
 			}
 			AL.createCapabilities(alc);
@@ -166,7 +167,7 @@ final class VoiceOutput {
 			failure = null;
 			loop();
 		} catch (Throwable e) {
-			failure = "ошибка звука: " + e;
+			failure = Tr.s("ошибка звука: ", "audio error: ") + e;
 			MinehouseMenu.LOG.warn("Voice: playback failed", e);
 		} finally {
 			for (Stream s : streams.values()) {

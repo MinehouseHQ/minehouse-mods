@@ -12,6 +12,7 @@ import pro.minehouse.eventseditor.CueSchema.Field;
 import pro.minehouse.eventseditor.CueSchema.Kind;
 
 /** The node types of the «Логика» tab: what they are called, their fields and outputs. Mirrors the server's Logic. */
+// ru-only-file: the show editor is an admin authoring tool; shows are written in Russian (like show errors)
 public final class LogicSchema {
 	public record Type(String name, String label, String group, String description, List<Field> fields, List<String> outputs, String defaults) {
 		public boolean event() {

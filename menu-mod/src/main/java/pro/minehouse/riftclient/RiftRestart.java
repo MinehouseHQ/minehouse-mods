@@ -24,7 +24,7 @@ public final class RiftRestart {
 	static final Pattern CLOCK = Pattern.compile("(?:Перезапуск(?: сервера)? через|(?:Server )?[Rr]estart in) (?:(\\d+):)?(\\d+):(\\d\\d)");
 	/** The world fades out over this many last seconds. */
 	static final float FADE = 3;
-	static final String LIMBO_LINE = "Вернём тебя на сервер";
+	static final String LIMBO_LINE = "bring you back";
 	/** Back on a server the field fades away over this long. */
 	static final float BACK_MS = 900;
 

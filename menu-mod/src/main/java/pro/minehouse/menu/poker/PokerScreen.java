@@ -1290,8 +1290,8 @@ public final class PokerScreen extends Screen {
 	private static int handRow(String hand) {
 		if (hand == null) return -1;
 		String h = hand.toLowerCase(java.util.Locale.ROOT);
-		String[][] starts = { { "роял", "royal" }, { "стрит-флеш", "straight flush" }, { "каре", "four" }, { "фулл", "full" },
-				{ "флеш", "flush" }, { "стрит", "straight" }, { "сет", "three" }, { "две пары", "two pair" }, { "пара", "pair" },
+		String[][] starts = { { "роял", "royal" }, { "стрит-флеш", "straight flush" }, { "каре", "four" }, { "фулл", "full" }, // ru-only: ru/en pairs in the array
+				{ "флеш", "flush" }, { "стрит", "straight" }, { "сет", "three" }, { "две пары", "two pair" }, { "пара", "pair" }, // ru-only: ru/en pairs in the array
 				{ "старшая", " high" } };
 		for (int i = 0; i < starts.length; i++) {
 			if (h.startsWith(starts[i][0]) || (i == 9 ? h.endsWith(starts[i][1]) : h.startsWith(starts[i][1]))) return i;

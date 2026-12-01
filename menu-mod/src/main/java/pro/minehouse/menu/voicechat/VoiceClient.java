@@ -1,5 +1,6 @@
 package pro.minehouse.menu.voicechat;
 
+import pro.minehouse.menu.Tr;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
@@ -95,7 +96,7 @@ public final class VoiceClient {
 		Minecraft.getInstance().execute(() -> {
 			stop();
 			if (!on && Minecraft.getInstance().player != null) {
-				Minecraft.getInstance().player.sendOverlayMessage(Component.literal("§7Голосовой чат выключен"));
+				Minecraft.getInstance().player.sendOverlayMessage(Component.literal(Tr.s("§7Голосовой чат выключен", "§7Voice chat is off")));
 			}
 		});
 	}
@@ -169,10 +170,13 @@ public final class VoiceClient {
 				s.save();
 				Minecraft mc = Minecraft.getInstance();
 				if (mc.player != null) {
-					mc.player.sendSystemMessage(Component.literal("§aГолосовой чат MineHouse включён.§7 Тебя слышат игроки рядом. "
-							+ "Говорить: зажми " + talkKey.getTranslatedKeyMessage().getString()
-							+ ". Настройки: Esc → Настройки → Голосовой чат"
-							+ ", выключить микрофон: " + muteKey.getTranslatedKeyMessage().getString()));
+					String talk = talkKey.getTranslatedKeyMessage().getString();
+					String mute = muteKey.getTranslatedKeyMessage().getString();
+					mc.player.sendSystemMessage(Component.literal(Tr.s(
+							"§aГолосовой чат MineHouse включён.§7 Тебя слышат игроки рядом. Говорить: зажми " + talk
+									+ ". Настройки: Esc → Настройки → Голосовой чат, выключить микрофон: " + mute,
+							"§aMineHouse voice chat is on.§7 Players nearby hear you. Talk: hold " + talk
+									+ ". Settings: Esc → Options → Voice chat, mute the microphone: " + mute)));
 				}
 			}
 		} catch (Exception e) {
@@ -258,7 +262,7 @@ public final class VoiceClient {
 			s.micOff = !s.micOff;
 			s.save();
 			sendState();
-			mc.player.sendOverlayMessage(Component.literal(s.micOff ? "§cМикрофон выключен" : "§aМикрофон включён"));
+			mc.player.sendOverlayMessage(Component.literal(s.micOff ? Tr.s("§cМикрофон выключен", "§cMicrophone off") : Tr.s("§aМикрофон включён", "§aMicrophone on")));
 		}
 
 		Vec3 eye = mc.player.getEyePosition();

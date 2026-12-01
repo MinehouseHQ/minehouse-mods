@@ -1,5 +1,6 @@
 package pro.minehouse.menu.voicechat;
 
+import pro.minehouse.menu.Tr;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -18,7 +19,7 @@ final class VoiceScreen extends Screen {
 	private final Screen parent;
 
 	VoiceScreen(Screen parent) {
-		super(Component.literal("Голосовой чат MineHouse"));
+		super(Component.literal(Tr.s("Голосовой чат MineHouse", "MineHouse voice chat")));
 		this.parent = parent;
 	}
 
@@ -45,34 +46,34 @@ final class VoiceScreen extends Screen {
 		y += 24;
 
 		addRenderableWidget(slider(left, y, w, (s.thresholdDb + 70) / 70,
-				v -> "Порог голоса: " + Math.round(v * 70 - 70) + " дБ", v -> s.thresholdDb = (float) (v * 70 - 70)));
+				v -> Tr.s("Порог голоса: ", "Voice threshold: ") + Math.round(v * 70 - 70) + Tr.s(" дБ", " dB"), v -> s.thresholdDb = (float) (v * 70 - 70)));
 		y += 30; // room for the level meter under it
 
 		addRenderableWidget(slider(left, y, half, s.micGain / 2,
-				v -> "Микрофон: " + Math.round(v * 200) + "%", v -> s.micGain = (float) (v * 2)));
+				v -> Tr.s("Микрофон: ", "Microphone: ") + Math.round(v * 200) + "%", v -> s.micGain = (float) (v * 2)));
 		addRenderableWidget(slider(left + half + 4, y, half, s.volume / 2,
-				v -> "Голоса: " + Math.round(v * 200) + "%", v -> s.volume = (float) (v * 2)));
+				v -> Tr.s("Голоса: ", "Voices: ") + Math.round(v * 200) + "%", v -> s.volume = (float) (v * 2)));
 		y += 24;
 
-		device(addRenderableWidget(Button.builder(deviceLabel("Микрофон", s.inputDevice), b -> {
+		device(addRenderableWidget(Button.builder(deviceLabel(Tr.s("Микрофон", "Microphone"), s.inputDevice), b -> {
 			s.inputDevice = next(Microphone.devices(), s.inputDevice);
 			s.save();
-			device(b, "Микрофон", s.inputDevice);
+			device(b, Tr.s("Микрофон", "Microphone"), s.inputDevice);
 			VoiceClient.restartAudio();
-		}).bounds(left, y, w, 20).build()), "Микрофон", s.inputDevice);
+		}).bounds(left, y, w, 20).build()), Tr.s("Микрофон", "Microphone"), s.inputDevice);
 		y += 24;
-		device(addRenderableWidget(Button.builder(deviceLabel("Вывод", s.outputDevice), b -> {
+		device(addRenderableWidget(Button.builder(deviceLabel(Tr.s("Вывод", "Output"), s.outputDevice), b -> {
 			s.outputDevice = next(VoiceOutput.devices(), s.outputDevice);
 			s.save();
-			device(b, "Вывод", s.outputDevice);
+			device(b, Tr.s("Вывод", "Output"), s.outputDevice);
 			VoiceClient.restartAudio();
-		}).bounds(left, y, w, 20).build()), "Вывод", s.outputDevice);
+		}).bounds(left, y, w, 20).build()), Tr.s("Вывод", "Output"), s.outputDevice);
 		y += 24;
 		addRenderableWidget(Button.builder(noiseLabel(s), b -> {
 			s.noiseSuppression = !s.noiseSuppression;
 			s.save();
 			b.setMessage(noiseLabel(s));
-		}).tooltip(Tooltip.create(Component.literal("Убирает из микрофона шум: вентилятор, клавиатуру, улицу")))
+		}).tooltip(Tooltip.create(Component.literal(Tr.s("Убирает из микрофона шум: вентилятор, клавиатуру, улицу", "Removes noise from the microphone: fans, keyboard, street"))))
 				.bounds(left, y, half, 20).build());
 		addRenderableWidget(Button.builder(agcLabel(s), b -> {
 			s.autoGain = !s.autoGain;
@@ -108,9 +109,9 @@ final class VoiceScreen extends Screen {
 					v -> e.name() + ": " + Math.round(v * 200) + "%", v -> s.playerVolume.put(id.toString(), (float) (v * 2))));
 		}
 
-		addRenderableWidget(Button.builder(Component.literal("Готово"), b -> onClose()).bounds(width / 2 - 50, height - 26, 100, 20).build());
+		addRenderableWidget(Button.builder(Component.literal(Tr.s("Готово", "Done")), b -> onClose()).bounds(width / 2 - 50, height - 26, 100, 20).build());
 		// Names over heads and voice on/off: the first-join window (menu onboarding).
-		addRenderableWidget(Button.builder(Component.literal("Ники и голос…"), b -> {
+		addRenderableWidget(Button.builder(Component.literal(Tr.s("Ники и голос…", "Names and voice…")), b -> {
 			VoiceSettings.get().save();
 			pro.minehouse.menu.onboarding.Onboarding.openSettings(parent);
 		}).bounds(left, height - 26, Math.min(100, width / 2 - 56 - left), 20).build());
@@ -132,8 +133,8 @@ final class VoiceScreen extends Screen {
 		super.extractRenderState(g, mouseX, mouseY, a);
 		g.centeredText(font, title.getString(), width / 2, 10, 0xFFFFFFFF);
 		VoiceConnection c = VoiceClient.connection();
-		String status = c == null ? "§7Этот сервер без голосового чата"
-				: c.connected() ? "§aПодключено§7, пинг " + c.rttMs() + " мс" : "§eНет связи с голосовым сервером (UDP закрыт?)";
+		String status = c == null ? Tr.s("§7Этот сервер без голосового чата", "§7This server has no voice chat")
+				: c.connected() ? Tr.s("§aПодключено§7, пинг ", "§aConnected§7, ping ") + c.rttMs() + Tr.s(" мс", " ms") : Tr.s("§eНет связи с голосовым сервером (UDP закрыт?)", "§eNo connection to the voice server (UDP blocked?)");
 		g.centeredText(font, status, width / 2, 21, 0xFFFFFFFF);
 
 		// Microphone level under the threshold slider, with the threshold marked.
@@ -151,22 +152,22 @@ final class VoiceScreen extends Screen {
 	}
 
 	private static Component modeLabel(VoiceSettings s) {
-		return Component.literal(s.mode == VoiceSettings.Mode.VOICE ? "Активация: голосом"
-				: "Активация: кнопкой (" + VoiceClient.talkKey.getTranslatedKeyMessage().getString() + ")");
+		return Component.literal(s.mode == VoiceSettings.Mode.VOICE ? Tr.s("Активация: голосом", "Activation: by voice")
+				: Tr.s("Активация: кнопкой (", "Activation: by key (") + VoiceClient.talkKey.getTranslatedKeyMessage().getString() + ")");
 	}
 
 	private static Component micLabel(VoiceSettings s) {
-		return Component.literal(s.micOff ? "§cМикрофон выключен" : "§aМикрофон включён");
+		return Component.literal(s.micOff ? Tr.s("§cМикрофон выключен", "§cMicrophone off") : Tr.s("§aМикрофон включён", "§aMicrophone on"));
 	}
 
 	private static Component deafLabel(VoiceSettings s) {
-		return Component.literal(s.deafened ? "§cНе слышу других (включить)" : "Слышу других (выключить звук голосов)");
+		return Component.literal(s.deafened ? Tr.s("§cНе слышу других (включить)", "§cOthers muted (unmute)") : Tr.s("Слышу других (выключить звук голосов)", "Hearing others (mute voices)"));
 	}
 
 	/** "OpenAL Soft on Speakers (Realtek…)" → "Speakers (Realtek…)": OpenAL's own prefix says nothing. */
 	static String deviceName(String device) {
 		if (device == null || device.isEmpty()) {
-			return "по умолчанию";
+			return Tr.s("по умолчанию", "default");
 		}
 		return device.startsWith("OpenAL Soft on ") ? device.substring("OpenAL Soft on ".length()) : device;
 	}
@@ -210,14 +211,14 @@ final class VoiceScreen extends Screen {
 	}
 
 	private static Component noiseLabel(VoiceSettings s) {
-		return Component.literal("Шумодав: " + (s.noiseSuppression ? "вкл" : "выкл"));
+		return Component.literal(Tr.s("Шумодав: ", "Noise suppression: ") + (s.noiseSuppression ? Tr.s("вкл", "on") : Tr.s("выкл", "off")));
 	}
 
 	private static Component agcLabel(VoiceSettings s) {
-		return Component.literal("Автоусиление: " + (s.autoGain ? "вкл" : "выкл"));
+		return Component.literal(Tr.s("Автоусиление: ", "Auto gain: ") + (s.autoGain ? Tr.s("вкл", "on") : Tr.s("выкл", "off")));
 	}
 
 	private static Component cornerLabel(VoiceSettings s) {
-		return Component.literal("Иконка: " + (s.hudCorner == null ? VoiceSettings.Corner.BOTTOM_RIGHT : s.hudCorner).label);
+		return Component.literal(Tr.s("Иконка: ", "Icon: ") + (s.hudCorner == null ? VoiceSettings.Corner.BOTTOM_RIGHT : s.hudCorner).label());
 	}
 }

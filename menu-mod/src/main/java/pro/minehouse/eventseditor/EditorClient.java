@@ -1,5 +1,6 @@
 package pro.minehouse.eventseditor;
 
+import pro.minehouse.menu.Tr;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -154,7 +155,7 @@ public final class EditorClient {
 
 	static void askToOpen() {
 		if (!ClientPlayNetworking.canSend(EditorPayload.TYPE)) {
-			toast("§7На этом сервере нет редактора шоу");
+			toast(Tr.s("§7На этом сервере нет редактора шоу", "§7This server has no show editor"));
 			return;
 		}
 		openAsked = System.currentTimeMillis();
@@ -166,7 +167,7 @@ public final class EditorClient {
 		if (openAsked != 0 && System.currentTimeMillis() - openAsked > 2000) {
 			openAsked = 0;
 			admin = false;
-			toast("§7Редактор шоу только для админов (minehouse.events.command или оператор)");
+			toast(Tr.s("§7Редактор шоу только для админов (minehouse.events.command или оператор)", "§7The show editor is for admins only (minehouse.events.command or operator)"));
 		}
 	}
 
@@ -178,13 +179,13 @@ public final class EditorClient {
 	static void send(JsonObject op) {
 		String json = op.toString();
 		if (json.length() > 30000) {
-			toast("§cСлишком большое изменение, разбейте его на части");
+			toast(Tr.s("§cСлишком большое изменение, разбейте его на части", "§cThe change is too big, split it into parts"));
 			return;
 		}
 		if (ClientPlayNetworking.canSend(EditorPayload.TYPE)) {
 			ClientPlayNetworking.send(new EditorPayload(json));
 		} else {
-			toast("§cНа этом сервере нет редактора шоу");
+			toast(Tr.s("§cНа этом сервере нет редактора шоу", "§cThis server has no show editor"));
 		}
 	}
 

@@ -15,6 +15,7 @@ import net.minecraft.world.phys.Vec3;
  * and camera flights. The selected cue is yellow, the rest faint blue. Called every client tick,
  * which is when the game collects these shapes.
  */
+// ru-only-file: the show editor is an admin authoring tool; shows are written in Russian (like show errors)
 final class WorldOverlay {
 	private static final int SELECTED = 0xFFFFD84A;
 	private static final int OTHER = 0x9060C8FF;

@@ -5,6 +5,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /** While editing with the panel hidden: a strip at the top with the show, its time and the key. */
+// ru-only-file: the show editor is an admin authoring tool; shows are written in Russian (like show errors)
 final class EditorHud {
 	private EditorHud() {
 	}

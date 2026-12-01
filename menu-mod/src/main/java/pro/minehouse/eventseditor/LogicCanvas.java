@@ -13,6 +13,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
  * node to move it, drag from an output to a node to wire them, right-click an output or input to
  * cut its wires, drag the empty canvas to look around it.
  */
+// ru-only-file: the show editor is an admin authoring tool; shows are written in Russian (like show errors)
 final class LogicCanvas {
 	static final int NODE_W = 104;
 	private static final int HEAD = 12;

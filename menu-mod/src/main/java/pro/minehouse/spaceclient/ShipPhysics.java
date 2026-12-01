@@ -239,7 +239,7 @@ public final class ShipPhysics {
 			}
 		}
 
-		public static final Body MOON = new Body("Луна", 700.5, 60.5, -1100.5, 64, 90);
+		public static final Body MOON = new Body("Луна" /* ru-only: internal id */, 700.5, 60.5, -1100.5, 64, 90);
 		public static final java.util.List<Body> ALL = java.util.List.of(MOON);
 
 		private Planets() {

@@ -489,7 +489,8 @@ public final class Boot implements PreLaunchEntrypoint {
 
 	/** The mod's description plus which loader brought it. */
 	static String describe(String modDescription, String loaderVersion) {
-		String tail = "Загрузчик " + loaderVersion + ": ставит последнюю версию мода перед запуском игры (папка minehouse/client).";
+		String tail = Tr.s("Загрузчик " + loaderVersion + ": ставит последнюю версию мода перед запуском игры (папка minehouse/client).",
+				"Loader " + loaderVersion + ": installs the latest version of the mod before the game starts (folder minehouse/client).");
 		return modDescription.isBlank() ? tail : modDescription + "\n\n" + tail;
 	}
 

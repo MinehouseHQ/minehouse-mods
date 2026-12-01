@@ -1,5 +1,6 @@
 package pro.minehouse.menu.ui;
 
+import pro.minehouse.menu.Tr;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -195,7 +196,7 @@ final class UiWheel {
 		}
 
 		if (volume && hover < 0) {
-			Component hint = Component.literal("\u2195 Колёсико мыши — громкость голоса");
+			Component hint = Component.literal(Tr.s("\u2195 Колёсико мыши — громкость голоса", "\u2195 Mouse wheel: voice volume"));
 			int hw = font.width(hint);
 			int hy = y + 22;
 			UiScreen.card(g, cx - hw / 2 - 6, hy, cx + hw / 2 + 6, hy + 14, Theme.CARD, Theme.BORDER);

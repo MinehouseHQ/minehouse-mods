@@ -10,6 +10,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 
 /** K when not editing: pick a show to edit, or name a new one. */
+// ru-only-file: the show editor is an admin authoring tool; shows are written in Russian (like show errors)
 public final class ShowPickerScreen extends Screen {
 	private EditBox name;
 

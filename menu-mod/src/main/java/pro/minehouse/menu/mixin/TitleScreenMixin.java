@@ -100,6 +100,10 @@ public abstract class TitleScreenMixin extends Screen {
 			return;
 		}
 		this.minehouse$dotY = -1;
+		// Our splashes.txt is Russian; a game in another language gets an English one.
+		if (this.splash != null && !Tr.russian()) {
+			this.splash = new SplashRenderer(Component.literal(pro.minehouse.menu.SplashesEn.get()));
+		}
 		Button singleplayer = minehouse$find("menu.singleplayer");
 		Button multiplayer = minehouse$find("menu.multiplayer");
 		Button realms = minehouse$find("menu.online");
