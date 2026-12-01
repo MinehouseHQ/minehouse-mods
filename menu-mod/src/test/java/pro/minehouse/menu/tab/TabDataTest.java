@@ -34,12 +34,12 @@ class TabDataTest {
 	@Test
 	void staffFirstBotsAndSpectatorsLast() {
 		List<TabData.Row<String>> rows = new ArrayList<>();
-		rows.add(new TabData.Row<>("bot", "Bot", false, new TabData.Meta("bot", null, false)));
-		rows.add(new TabData.Row<>("zed", "zed", false, new TabData.Meta(null, null, false)));
-		rows.add(new TabData.Row<>("spec", "Aaa", true, new TabData.Meta("admin", null, false)));
-		rows.add(new TabData.Row<>("adam", "Adam", false, new TabData.Meta(null, null, false)));
-		rows.add(new TabData.Row<>("mod", "Mod", false, new TabData.Meta("moderator", null, false)));
-		rows.add(new TabData.Row<>("admin", "Zz", false, new TabData.Meta("admin", null, false)));
+		rows.add(new TabData.Row<>("bot", "Bot", false, new TabData.Meta("bot", null, false, false)));
+		rows.add(new TabData.Row<>("zed", "zed", false, new TabData.Meta(null, null, false, false)));
+		rows.add(new TabData.Row<>("spec", "Aaa", true, new TabData.Meta("admin", null, false, false)));
+		rows.add(new TabData.Row<>("adam", "Adam", false, new TabData.Meta(null, null, false, false)));
+		rows.add(new TabData.Row<>("mod", "Mod", false, new TabData.Meta("moderator", null, false, false)));
+		rows.add(new TabData.Row<>("admin", "Zz", false, new TabData.Meta("admin", null, false, false)));
 		TabData.sort(rows);
 		assertEquals(List.of("admin", "mod", "adam", "zed", "bot", "spec"), rows.stream().map(TabData.Row::info).toList());
 	}

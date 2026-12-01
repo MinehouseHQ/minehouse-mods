@@ -18,8 +18,8 @@ import com.google.gson.JsonParser;
  */
 public record TabData(int online, int max, double tps, Map<UUID, Meta> players) {
 	/** One player's decorations. {@code role} and {@code color} may be null (no role, plain name). */
-	public record Meta(String role, Integer color, boolean live) {
-		static final Meta NONE = new Meta(null, null, false);
+	public record Meta(String role, Integer color, boolean live, boolean afk) {
+		static final Meta NONE = new Meta(null, null, false, false);
 	}
 
 	/** A row to sort: what the comparator needs from the game's player info. */
@@ -56,7 +56,8 @@ public record TabData(int online, int max, double tps, Map<UUID, Meta> players) 
 				}
 				JsonObject p = e.getValue().getAsJsonObject();
 				String role = p.has("r") ? p.get("r").getAsString() : null;
-				players.put(id, new Meta(role, color(p.has("c") ? p.get("c").getAsString() : null), p.has("l") && p.get("l").getAsBoolean()));
+				players.put(id, new Meta(role, color(p.has("c") ? p.get("c").getAsString() : null), p.has("l") && p.get("l").getAsBoolean(),
+						p.has("a") && p.get("a").getAsBoolean()));
 			}
 		}
 		return new TabData(num(json, "online", players.size()), num(json, "max", 0),

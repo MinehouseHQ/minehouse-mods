@@ -161,6 +161,7 @@ public final class TabOverlay {
 		g.text(font, name, nx, y + 2, nameColor, false);
 
 		int bx = nx + font.width(name) + 4;
+		if (meta.afk()) bx = pill(g, font, bx, y + 1, "AFK", 0xFFA1A1AA) + 3;
 		if (meta.live()) bx = pill(g, font, bx, y + 1, "● LIVE", 0xFFEF4444) + 3;
 		String role = roleLabel(meta.role(), ru);
 		if (role != null) pill(g, font, bx, y + 1, role, roleColor(meta.role()));
@@ -180,6 +181,7 @@ public final class TabOverlay {
 
 	private static int badgesWidth(Font font, TabData.Meta meta, boolean ru) {
 		int w = 0;
+		if (meta.afk()) w += font.width("AFK") + 6 + 3;
 		if (meta.live()) w += font.width("● LIVE") + 6 + 3;
 		String role = roleLabel(meta.role(), ru);
 		if (role != null) w += font.width(role) + 6;
