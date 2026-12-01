@@ -11,6 +11,8 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		ShipPayloads.register();
+		org.slf4j.LoggerFactory.getLogger("minehouse-space-client").info(Box3D.available() ? "Ships fly by Box3D ({})" : "No Box3D here ({}), ships fly the simple way",
+				Box3D.available() ? Box3D.platform() : Box3D.whyNot());
 		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Shape.TYPE, (payload, context) -> ShipClient.receive(payload));
 		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Turn.TYPE, (payload, context) -> ShipClient.receive(payload));
 		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Gone.TYPE, (payload, context) -> ShipClient.receive(payload));
@@ -46,6 +48,42 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 		if ("ship".equals(System.getProperty("minehouse.selftest")) || "space".equals(System.getProperty("minehouse.selftest"))) {
 			demo();
 		}
+		if ("ride".equals(System.getProperty("minehouse.selftest"))) {
+			rideDemo();
+		}
+		if ("still".equals(System.getProperty("minehouse.selftest"))) {
+			// -Pselftest=still: does nothing, no HUD (to film what the demo server puts in front, e.g. -Pdemo=lift).
+			ClientTickEvents.END_CLIENT_TICK.register(client -> {
+				if (client.player != null && !client.gui.hud.isHidden()) {
+					client.gui.hud.toggle();
+				}
+			});
+		}
+	}
+
+	/**
+	 * -Pselftest=ride -Pusername=Alex with space-mod's ./gradlew runShipDemo -Pdemo=passenger, after a pilot
+	 * (-Pselftest=ship): this client is put on the pilot's ship as a passenger (Timur 30.11: «когда я стою на чужом
+	 * корабле, я отстаю»). Every tick it logs "Ride N:" with where it is in the ship's frame (as drawn this frame) and
+	 * the ship's speed: a passenger keeping up stays put in that frame. Third person from behind, for ffmpeg.
+	 */
+	private static void rideDemo() {
+		int[] t = { 0 };
+		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			if (client.level == null || client.player == null) {
+				return;
+			}
+			int n = ++t[0];
+			if (!client.gui.hud.isHidden()) {
+				client.gui.hud.toggle();
+			}
+			client.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK);
+			double[] r = ShipClient.rideProbe(client, 1f);
+			if (r != null) {
+				org.slf4j.LoggerFactory.getLogger("minehouse-space-client").info(String.format(java.util.Locale.ROOT,
+						"Ride %d: riding %d, in ship frame (%.3f, %.3f, %.3f), ship speed %.3f", n, (int) r[4], r[0], r[1], r[2], r[3]));
+			}
+		});
 	}
 
 	/**

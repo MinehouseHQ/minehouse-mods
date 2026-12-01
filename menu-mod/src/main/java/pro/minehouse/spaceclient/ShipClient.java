@@ -155,8 +155,18 @@ public final class ShipClient {
 		}
 	}
 
+	/** Who flies changed: the old ship's Box3D body goes. */
+	private static void setPiloting(Piloting p) {
+		Piloting old = piloting;
+		if (old != null && old != p && old.state.body != null) {
+			old.state.body.close();
+			old.state.body = null;
+		}
+		piloting = p;
+	}
+
 	static void receive(ShipPayloads.Pilot pilot) {
-		piloting = pilot.id() < 0 ? null : new Piloting(pilot);
+		setPiloting(pilot.id() < 0 ? null : new Piloting(pilot));
 		turnYaw = turnPitch = turnRoll = 0;
 	}
 
@@ -174,14 +184,14 @@ public final class ShipClient {
 	static void receive(ShipPayloads.Gone gone) {
 		SHIPS.remove(gone.id());
 		if (piloting != null && piloting.id == gone.id()) {
-			piloting = null;
+			setPiloting(null);
 		}
 	}
 
 	static void clear() {
 		SHIPS.clear();
 		ridingShip = -1;
-		piloting = null;
+		setPiloting(null);
 	}
 
 	// ------------------------------------------------------------------ flying it (the pilot's client)
@@ -218,7 +228,17 @@ public final class ShipClient {
 		// Space has no pull, the Moon pulls lightly and is a cube (as the server has it).
 		ShipPhysics.world(st, mc.level.dimension().identifier().toString());
 		Vec3 before = st.pos;
-		ShipPhysics.step(st, c, true, p.power, (at, q) -> fits(mc, s, at, q));
+		if (st.body == null && Box3D.available()) {
+			int[] parts = s.shape.parts();
+			int[] xyz = new int[parts.length / 4 * 3];
+			for (int i = 0, j = 0; i + 3 < parts.length; i += 4, j += 3) {
+				xyz[j] = parts[i];
+				xyz[j + 1] = parts[i + 1];
+				xyz[j + 2] = parts[i + 2];
+			}
+			st.body = new ShipBody(st, xyz);
+		}
+		ShipPhysics.step(st, c, true, p.power, (at, q) -> fits(mc, s, at, q), TERRAIN);
 		if (st.pos.distanceToSqr(before) > 256 * 256) {
 			// Over an edge of the Moon onto the next face: no easing from the other face, nor from the quarter turn.
 			p.posO = st.pos.subtract(st.velocity);
@@ -232,6 +252,35 @@ public final class ShipClient {
 		net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
 				new ShipPayloads.Control(p.id, st.pos.x, st.pos.y, st.pos.z, st.rot.x, st.rot.y, st.rot.z, st.rot.w));
 	}
+
+	/** The client's blocks for Box3D ({@link ShipBody}), as {@link #fits} sees them. */
+	private static final ShipBody.Terrain TERRAIN = new ShipBody.Terrain() {
+		private final BlockPos.MutableBlockPos cell = new BlockPos.MutableBlockPos();
+
+		@Override
+		public boolean boxes(int x, int y, int z, java.util.List<net.minecraft.world.phys.AABB> out) {
+			Minecraft mc = Minecraft.getInstance();
+			if (mc.level == null || mc.level.isOutsideBuildHeight(y)) {
+				return true;
+			}
+			cell.set(x, y, z);
+			if (!mc.level.hasChunkAt(cell)) {
+				// In space the ground (a planet) may still be on its way: the server checks.
+				return SpaceSky.inSpace(mc);
+			}
+			BlockState state = mc.level.getBlockState(cell);
+			if (!state.isAir()) {
+				out.addAll(state.getCollisionShape(mc.level, cell).toAabbs());
+			}
+			return true;
+		}
+
+		@Override
+		public String world() {
+			Minecraft mc = Minecraft.getInstance();
+			return mc.level == null ? "" : mc.level.dimension().identifier().toString();
+		}
+	};
 
 	/** Like the server's check: every block of the ship in free, loaded space. */
 	private static boolean fits(Minecraft mc, Ship s, Vec3 at, org.joml.Quaternionf q) {
@@ -330,6 +379,34 @@ public final class ShipClient {
 
 	static int ships() {
 		return SHIPS.size();
+	}
+
+	/**
+	 * For the ride self-test: the local player against the ship they ride (nearest root display), in the ship's own
+	 * frame: {offset x, y, z, ship speed (blocks/tick), riding (1/0)}; with the ship moving straight the offset must
+	 * stay put, a passenger who trails shows it moving back along the course. Null without a ship near.
+	 */
+	static double[] rideProbe(Minecraft mc, float partial) {
+		if (mc.level == null || mc.player == null) {
+			return null;
+		}
+		Entity best = null;
+		Ship ship = null;
+		for (Ship s : SHIPS.values()) {
+			Entity root = mc.level.getEntity(s.shape.root());
+			if (root != null && (best == null || root.distanceToSqr(mc.player) < best.distanceToSqr(mc.player))) {
+				best = root;
+				ship = s;
+			}
+		}
+		if (best == null) {
+			return null;
+		}
+		Vec3 at = drawAt(mc, ship, partial);
+		Vec3 me = mc.player.getPosition(partial);
+		org.joml.Vector3f off = ship.orientation(partial).transformInverse(new org.joml.Vector3f((float) (me.x - at.x), (float) (me.y - at.y), (float) (me.z - at.z)));
+		double speed = best.position().distanceTo(new Vec3(best.xo, best.yo, best.zo));
+		return new double[] { off.x, off.y, off.z, speed, mc.player.getVehicle() != null ? 1 : 0 };
 	}
 
 	static String debug() {

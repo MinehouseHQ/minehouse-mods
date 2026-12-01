@@ -62,6 +62,8 @@ public final class ShipPhysics {
 		/** Which way the ship heads, level, from the way it was built: for landing and for clients without the mod. */
 		public float yaw;
 		public final int frontX, frontZ;
+		/** The ship as a Box3D body, when Box3D is here ({@link ShipBody}); null: {@link #step}'s own simple moving. */
+		public ShipBody body;
 
 		public State(Vec3 pos, float yaw, int frontX, int frontZ) {
 			this.pos = pos;
@@ -303,6 +305,19 @@ public final class ShipPhysics {
 			Vector3f u = u(f), n = n(f), v = v(f);
 			return new org.joml.Matrix3f(u.x, u.y, u.z, n.x, n.y, n.z, v.x, v.y, v.z).getNormalizedRotation(new Quaternionf());
 		}
+	}
+
+	/**
+	 * One tick by Box3D when the ship has a {@link State#body} (Timur 30.11: real physics), else by
+	 * {@link #step(State, Controls, boolean, double, Fits)}.
+	 */
+	public static void step(State s, Controls c, boolean piloted, double power, Fits fits, ShipBody.Terrain terrain) {
+		if (s.body == null || terrain == null) {
+			step(s, c, piloted, power, fits);
+			return;
+		}
+		pull(s);
+		s.body.step(s, piloted ? c : Controls.NONE, piloted, power, terrain);
 	}
 
 	/** One tick. {@code piloted}: someone is at the helm (without them the ship drifts to a stop). */

@@ -103,7 +103,12 @@ public final class LiftClient {
 	/** Blocks between rings, and how fast they run at speed 1 (blocks a tick). */
 	private static final double RING_GAP = 1.6, RING_RUN = 0.12;
 	private static final float RING_IN = 0.52f, RING_OUT = 0.68f;
-	private static final int RING_SEGMENTS = 28;
+	private static final int RING_SEGMENTS = 40;
+	/**
+	 * The wave the rings ride (Timur 30.11: «как wave»): a swell runs up the column, rings in it grow wider and
+	 * brighter, and each ring's edge ripples. Blocks from crest to crest, and how much a crest widens a ring.
+	 */
+	private static final double WAVE_LENGTH = 4.8, WAVE_SWELL = 0.45, RIPPLE = 0.07;
 
 	/** Every frame: the rings of the lifts near the camera. */
 	static void submit(net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext ctx) {
@@ -112,7 +117,8 @@ public final class LiftClient {
 			return;
 		}
 		Vec3 cam = mc.gameRenderer.mainCamera().position();
-		double time = mc.level.getGameTime() + mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+		// Ticks from the clock, not the world's: smooth every frame, whatever the ticks do (they went by in steps).
+		double time = System.nanoTime() / 5.0e7;
 		ctx.submitNodeCollector().submitCustomGeometry(ctx.poseStack(), net.minecraft.client.renderer.rendertype.RenderTypes.lightning(), (p, vc) -> {
 			for (int i = 0; i < pos.length && i < lengths.length && i < dirs.length && i < speeds.length; i++) {
 				BlockPos base = BlockPos.of(pos[i]);
@@ -135,18 +141,24 @@ public final class LiftClient {
 					if (fade <= 0) {
 						continue;
 					}
-					ring(p, vc, o.add(d.scale(along)), u, w, rgb, (int) (fade * 150));
+					// Where the swell is now: it runs the same way as the rings, a little faster, so they rise through it.
+					double phase = 2 * Math.PI * (t / WAVE_LENGTH - time * RING_RUN * 1.6 * Math.abs(speeds[i]) / WAVE_LENGTH);
+					double swell = 0.5 + 0.5 * Math.cos(phase);
+					ring(p, vc, o.add(d.scale(along)), u, w, rgb, (int) (fade * (90 + 140 * swell)), 1 + WAVE_SWELL * swell, phase);
 				}
 			}
 		});
 	}
 
-	private static void ring(com.mojang.blaze3d.vertex.PoseStack.Pose p, com.mojang.blaze3d.vertex.VertexConsumer vc, Vec3 c, Vec3 u, Vec3 w, int rgb, int alpha) {
-		int argb = alpha << 24 | rgb;
+	private static void ring(com.mojang.blaze3d.vertex.PoseStack.Pose p, com.mojang.blaze3d.vertex.VertexConsumer vc, Vec3 c, Vec3 u, Vec3 w, int rgb, int alpha,
+			double scale, double phase) {
+		int argb = Math.min(255, alpha) << 24 | rgb;
 		for (int k = 0; k < RING_SEGMENTS; k++) {
 			double a0 = k * Math.PI * 2 / RING_SEGMENTS, a1 = (k + 1) * Math.PI * 2 / RING_SEGMENTS;
+			// The edge ripples: four waves round it, turning with the swell.
+			double s0 = scale * (1 + RIPPLE * Math.sin(4 * a0 + phase)), s1 = scale * (1 + RIPPLE * Math.sin(4 * a1 + phase));
 			Vec3 r0 = u.scale(Math.cos(a0)).add(w.scale(Math.sin(a0))), r1 = u.scale(Math.cos(a1)).add(w.scale(Math.sin(a1)));
-			Vec3 i0 = c.add(r0.scale(RING_IN)), o0 = c.add(r0.scale(RING_OUT)), o1 = c.add(r1.scale(RING_OUT)), i1 = c.add(r1.scale(RING_IN));
+			Vec3 i0 = c.add(r0.scale(RING_IN * s0)), o0 = c.add(r0.scale(RING_OUT * s0)), o1 = c.add(r1.scale(RING_OUT * s1)), i1 = c.add(r1.scale(RING_IN * s1));
 			// Both sides, so it shows from above and below.
 			put(p, vc, i0, argb);
 			put(p, vc, o0, argb);

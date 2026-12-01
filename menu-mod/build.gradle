@@ -31,7 +31,11 @@ loom {
 			runDir = project.findProperty("selftestDir") ?: "run-selftest"
 			vmArg "-Dminehouse.selftest=${project.findProperty("selftest") ?: "true"}"
 			vmArg "-Dminehouse.space.film=${project.findProperty("film") ?: "false"}"
-			programArgs "--username", "Steve"
+			if (project.hasProperty("shots")) {
+				vmArg "-Dminehouse.ship.shots=${project.findProperty("shots")}"
+			}
+			// -Pusername=Alex: a second client next to the first (the ship passenger test).
+			programArgs "--username", project.findProperty("username") ?: "Steve"
 			// -PfilmTimes=0.5,2,5: the moments the film self-test saves (-Pselftest=film)
 			if (project.hasProperty("filmTimes")) {
 				vmArg "-Dminehouse.filmTimes=${project.property("filmTimes")}"
@@ -127,6 +131,8 @@ tasks.register('bakeElemental', Exec) {
 }
 
 processResources {
+	// Box3D for ships (ShipBody): mods/box3d-native, the library for each platform built by box3d-native.yml.
+	from('../box3d-native/natives') { into 'natives' }
 	dependsOn tasks.named('bakeElemental')
 	from elementalResources
 	def version = project.version

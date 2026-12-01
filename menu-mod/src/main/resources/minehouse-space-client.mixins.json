@@ -18,7 +18,8 @@
     "ShipTiltRendererMixin",
     "FaceBlockStateMixin",
     "FacePlaceMixin",
-    "FaceBlockRenderMixin"
+    "FaceBlockRenderMixin",
+    "ShipTerrainMixin"
   ],
   "injectors": {
     "defaultRequire": 1
