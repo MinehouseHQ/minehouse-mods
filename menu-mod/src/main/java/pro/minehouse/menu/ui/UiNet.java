@@ -120,6 +120,17 @@ public final class UiNet {
 		}
 	}
 
+	/** Registered only to tell the server this client turns the camera when the mouse drags over empty space of a window with root "look" (client 1.79.40+). */
+	public record LookFeature() implements CustomPacketPayload {
+		static final Type<LookFeature> TYPE = new Type<>(Identifier.fromNamespaceAndPath(NS, "look"));
+		static final StreamCodec<FriendlyByteBuf, LookFeature> CODEC = StreamCodec.unit(new LookFeature());
+
+		@Override
+		public Type<LookFeature> type() {
+			return TYPE;
+		}
+	}
+
 	/** A window covered by another screen for a while ({@link UiScreen#stepAway}), or null. */
 	static UiScreen away;
 
@@ -148,6 +159,9 @@ public final class UiNet {
 		PayloadTypeRegistry.clientboundPlay().register(RailFeature.TYPE, RailFeature.CODEC);
 		ClientPlayNetworking.registerGlobalReceiver(RailFeature.TYPE, (payload, context) -> {
 		});
+		PayloadTypeRegistry.clientboundPlay().register(LookFeature.TYPE, LookFeature.CODEC);
+		ClientPlayNetworking.registerGlobalReceiver(LookFeature.TYPE, (payload, context) -> {
+		});
 		net.fabricmc.fabric.api.client.rendering.v1.PictureInPictureRendererRegistry.register(context -> new pro.minehouse.menu.explainer.ExplainerRenderer());
 		ClientPlayNetworking.registerGlobalReceiver(WindowPayload.TYPE, (payload, context) -> receive(context.client(), payload.json()));
 		ClientPlayNetworking.registerGlobalReceiver(ClosePayload.TYPE, (payload, context) -> {
@@ -157,6 +171,7 @@ public final class UiNet {
 		net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> away = null);
 		if ("ui".equals(System.getProperty("minehouse.selftest"))) UiSelfTest.register();
 		if ("shop".equals(System.getProperty("minehouse.selftest"))) ShopSelfTest.register();
+		if (Boolean.getBoolean("minehouse.guide.demo")) GuideDemo.register();
 	}
 
 	/** Shows a window: updates it if it is open, opens it if the server says so. */

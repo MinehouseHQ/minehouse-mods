@@ -67,6 +67,8 @@ public final class UiScreen extends Screen implements Fitting {
 	private String focus;
 	/** Root "frame": "low" lowers the player in a fitting shot (the hanger rail is over them). */
 	private String frame;
+	/** Root "look": dragging over empty space turns the camera (a guide's scene in the world stays in view). */
+	private boolean look;
 	/** Where the hanger rail is scrolled to, in cards (eases toward the picked one). */
 	private float railPos = Float.NaN;
 	private long railNanos;
@@ -174,6 +176,7 @@ public final class UiScreen extends Screen implements Fitting {
 		scene = UiTree.str(json, "scene", "dim");
 		focus = UiTree.str(json, "focus", "");
 		frame = UiTree.str(json, "frame", "");
+		look = json.has("look") && json.get("look").isJsonPrimitive() && json.get("look").getAsBoolean();
 		panels.clear();
 		markers.clear();
 		hints.clear();
@@ -2000,7 +2003,7 @@ public final class UiScreen extends Screen implements Fitting {
 			return true;
 		}
 		if (overPanel(mx, my) || (mx >= barX0 && mx < barX1 && my >= barY0 && my < barY1)) return true;
-		if (fittingScene()) {
+		if (fittingScene() || look) {
 			dragging = true;
 			return true;
 		}
@@ -2045,6 +2048,13 @@ public final class UiScreen extends Screen implements Fitting {
 					return true;
 				}
 			}
+			return true;
+		}
+		if (dragging && look && !fittingScene() && minecraft.player != null) {
+			// As the mouse turns the camera in game: dx/dy are in GUI pixels, the game's are window pixels.
+			double sens = minecraft.options.sensitivity().get() * 0.6 + 0.2;
+			double k = sens * sens * sens * 8.0 * minecraft.getWindow().getGuiScale();
+			minecraft.player.turn(dx * k, dy * k * (minecraft.options.invertMouseY().get() ? -1 : 1));
 			return true;
 		}
 		if (dragging) {
