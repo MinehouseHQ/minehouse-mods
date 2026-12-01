@@ -24,8 +24,12 @@ import org.joml.Vector3f;
 public final class FlightPetLayer extends RenderLayer<AvatarRenderState, PlayerModel> {
 	static final RenderStateDataKey<Mount> MOUNT = RenderStateDataKey.create(() -> "minehouse:flight_pet");
 	static final RenderStateDataKey<Integer> NATIVE_DISPLAY = RenderStateDataKey.create(() -> "minehouse:flight_pet_native");
-	record Mount(int displayId, ItemStackRenderState model, Identifier id, float widthX, float widthZ) {
+	/** {@code size}: the pet's height as the server sized it, per unit of the wearer's scale. */
+	record Mount(int displayId, ItemStackRenderState model, Identifier id, float widthX, float widthZ, float size) {
 		Mount(int displayId, ItemStackRenderState model, Identifier id) { this(displayId, model, id, 1, 1); }
+		Mount(int displayId, ItemStackRenderState model, Identifier id, float widthX, float widthZ) {
+			this(displayId, model, id, widthX, widthZ, DEFAULT_SIZE);
+		}
 	}
 
 	// Torso-local pixels, measured on the 26.3 gliding PlayerModel and the settled FIXED poses.
@@ -33,7 +37,8 @@ public final class FlightPetLayer extends RenderLayer<AvatarRenderState, PlayerM
 	private static final float AVATAR_SCALE = 15 / 16f;
 	private static final float SEAT_Y = 8f / 16;
 	private static final float SEAT_Z = 2.31f / 16;
-	private static final float PET_SCALE = .56f / AVATAR_SCALE; // = FlyingPets.BACK_SIZE on the server
+	/** Used when the display's scale hasn't arrived yet. */
+	static final float DEFAULT_SIZE = .56f;
 
 	FlightPetLayer(RenderLayerParent<AvatarRenderState, PlayerModel> parent) {
 		super(parent);
@@ -58,10 +63,17 @@ public final class FlightPetLayer extends RenderLayer<AvatarRenderState, PlayerM
 				// Y is the neutral size; the flight display's X/Z ratios carry breathing only.
 				float x = scale == null ? 1 : breathRatio(scale.x(), scale.y());
 				float z = scale == null ? 1 : breathRatio(scale.z(), scale.y());
-				state.setData(MOUNT, new Mount(display.getId(), item, id, x, z));
+				float size = scale == null ? DEFAULT_SIZE : size(scale.y(), avatar.getScale());
+				state.setData(MOUNT, new Mount(display.getId(), item, id, x, z, size));
 				return;
 			}
 		}
+	}
+
+	/** The server sizes the pet as (standard size x wearer scale); take the wearer's scale back out. */
+	static float size(float displayHeight, float wearerScale) {
+		float size = displayHeight / (wearerScale > 0 ? wearerScale : 1);
+		return Float.isFinite(size) && size >= .1f && size <= 3f ? size : DEFAULT_SIZE;
 	}
 
 	private static float breathRatio(float width, float height) {
@@ -102,7 +114,7 @@ public final class FlightPetLayer extends RenderLayer<AvatarRenderState, PlayerM
 		player.body.translateAndRotate(pose);
 		var torso = pose.last().pose();
 		var seat = torso.transformPosition(0, SEAT_Y, SEAT_Z, new Vector3f());
-		var scale = torso.getScale(new Vector3f()).mul(PET_SCALE);
+		var scale = torso.getScale(new Vector3f()).mul(mount.size() / AVATAR_SCALE);
 		pose.popPose();
 		scale.x *= mount.widthX();
 		scale.z *= mount.widthZ();
