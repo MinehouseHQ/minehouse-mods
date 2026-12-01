@@ -80,6 +80,31 @@ public final class PetCarry {
 	}
 
 	/**
+	 * How you see your own carried pet (cosmetics-mod {@code PetHold.view}): its middle {@code ahead}
+	 * in front of the eye, its top {@code top} of that distance below the eye line. Tall and wide pets
+	 * are moved out so they show whole instead of covering the view.
+	 */
+	public record CarryViewPayload(int player, float ahead, float top) implements CustomPacketPayload {
+		static final Type<CarryViewPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(WardrobeNet.NS, "pet_carry_view"));
+		static final StreamCodec<FriendlyByteBuf, CarryViewPayload> CODEC = CustomPacketPayload.codec(CarryViewPayload::write, CarryViewPayload::new);
+
+		CarryViewPayload(FriendlyByteBuf buf) {
+			this(buf.readVarInt(), buf.readFloat(), buf.readFloat());
+		}
+
+		void write(FriendlyByteBuf buf) {
+			buf.writeVarInt(player);
+			buf.writeFloat(ahead);
+			buf.writeFloat(top);
+		}
+
+		@Override
+		public Type<CarryViewPayload> type() {
+			return TYPE;
+		}
+	}
+
+	/**
 	 * Your own pet in first person, as big as in the world, close in front of you and facing you:
 	 * its middle {@code VIEW_AHEAD + VIEW_AHEAD_PER_HEIGHT * height} ahead of the eye and its top
 	 * {@code VIEW_TOP} of that below the eye line, so the hands at its sides sink into it.
@@ -109,6 +134,8 @@ public final class PetCarry {
 	/** By player id; {@link #byDisplay} finds the same from the pet's display. */
 	private static final Map<Integer, CarryAtPayload> at = new HashMap<>();
 	private static final Map<Integer, CarryAtPayload> byDisplay = new HashMap<>();
+	/** Per player: how the carried pet is seen from their eyes; absent from an older server, the defaults apply. */
+	private static final Map<Integer, CarryViewPayload> views = new HashMap<>();
 
 	private PetCarry() {
 	}
@@ -116,11 +143,13 @@ public final class PetCarry {
 	static void init() {
 		PayloadTypeRegistry.clientboundPlay().register(CarryPayload.TYPE, CarryPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(CarryAtPayload.TYPE, CarryAtPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(CarryViewPayload.TYPE, CarryViewPayload.CODEC);
 		ClientPlayNetworking.registerGlobalReceiver(CarryPayload.TYPE, (payload, context) -> {
 			if (payload.carrying()) {
 				carrying.add(payload.player());
 			} else {
 				carrying.remove(payload.player());
+				views.remove(payload.player());
 				var old = at.remove(payload.player());
 				if (old != null) {
 					byDisplay.remove(old.display());
@@ -135,8 +164,10 @@ public final class PetCarry {
 			}
 			byDisplay.put(payload.display(), payload);
 		});
+		ClientPlayNetworking.registerGlobalReceiver(CarryViewPayload.TYPE, (payload, context) -> views.put(payload.player(), payload));
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
 			carrying.clear();
+			views.clear();
 			at.clear();
 			byDisplay.clear();
 		});
@@ -189,8 +220,9 @@ public final class PetCarry {
 			sway(owner, partialTick);
 			yaw = owner.getViewYRot(partialTick) + swayYaw;
 			pitch = owner.getViewXRot(partialTick) + swayPitch;
-			float ahead = VIEW_AHEAD + VIEW_AHEAD_PER_HEIGHT * c.height() + swayZ;
-			float down = VIEW_TOP * ahead + half - swayY;
+			CarryViewPayload v = views.get(c.player());
+			float ahead = (v != null ? v.ahead() : VIEW_AHEAD + VIEW_AHEAD_PER_HEIGHT * c.height()) + swayZ;
+			float down = (v != null ? v.top() : VIEW_TOP) * ahead + half - swayY;
 			// Held like the arms, fixed to the camera: its middle at (ahead, down) in camera space and
 			// its up along the camera's up, so it tilts with the hands when you look down or up.
 			double p = Math.toRadians(pitch);
