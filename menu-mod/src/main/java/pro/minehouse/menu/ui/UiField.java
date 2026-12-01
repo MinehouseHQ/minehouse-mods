@@ -36,6 +36,8 @@ final class UiField {
 		put(value == null ? "" : value);
 		this.cursor = text.length();
 		this.anchor = cursor;
+		this.changeSent = text;
+		this.changeSeen = text;
 	}
 
 	/**
@@ -43,6 +45,14 @@ final class UiField {
 	 * selected while they are the same.
 	 */
 	int anchor;
+
+	/**
+	 * Inputs with a "change" click (live search, Тимур 01.12): the text last sent with it and the
+	 * moment the text last changed; sent once it has stood still for a moment.
+	 */
+	String changeSent;
+	String changeSeen;
+	long changedAt;
 
 	/** One step back for Ctrl+Z / Ctrl+Y. */
 	private record State(String text, int cursor, int anchor) {}

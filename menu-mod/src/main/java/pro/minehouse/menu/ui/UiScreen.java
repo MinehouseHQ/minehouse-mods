@@ -514,6 +514,14 @@ public final class UiScreen extends Screen implements Fitting {
 		}
 		// On a narrow screen (big GUI scale) the panels start at the edge, not off it.
 		int cx = Math.max(EDGE, center[0] - centerW / 2);
+		// The rail hangs under the top panels (the wardrobe's search row made top_left taller, Тимур 01.12).
+		railTop = RAIL_TOP;
+		for (Panel p : panels) {
+			if (p.at().equals("top_left") || p.at().equals("top") || p.at().equals("top_right")) {
+				int h = tree.layout(p.node(), 0, 0, Math.min(p.width(), width - EDGE * 2));
+				railTop = Math.max(railTop, EDGE + h + RAIL_GAP);
+			}
+		}
 		for (Panel p : panels) {
 			if (p.at().equals("rail")) {
 				placeRail(tree, p);
@@ -587,13 +595,16 @@ public final class UiScreen extends Screen implements Fitting {
 	// ------------------------------------------------------------------ the hanger rail
 
 	private static final int RAIL_TOP = 30;
+	/** Between the bottom of the top panels and the rail's highest point. */
+	private static final int RAIL_GAP = 8;
+	private int railTop = RAIL_TOP;
 	private static final int RAIL_SAG = 16;
 	private static final int RAIL_HANG = 10;
 
 	/** The rail's height (GUI y) at x: an arc, highest in the middle. */
 	private int railY(double x) {
 		double t = (x - width / 2.0) / (width / 2.0);
-		return (int) Math.round(RAIL_TOP + RAIL_SAG * t * t);
+		return (int) Math.round(railTop + RAIL_SAG * t * t);
 	}
 
 	private static int railSelected(Node row) {
@@ -620,7 +631,7 @@ public final class UiScreen extends Screen implements Fitting {
 		railNanos = now;
 		railPos += (sel - railPos) * Math.min(1, dt * 12);
 		double time = now / 1e9;
-		int bottom = RAIL_TOP + RAIL_SAG;
+		int bottom = railTop + RAIL_SAG;
 		for (int i = 0; i < n; i++) {
 			Node c = row.children.get(i);
 			int h = tree.layout(c, 0, 0, cw);
@@ -1717,9 +1728,40 @@ public final class UiScreen extends Screen implements Fitting {
 	public void tick() {
 		super.tick();
 		syncTextInput();
+		sendInputChanges();
 		if (!com.mojang.blaze3d.platform.InputConstants.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_LSHIFT)
 				&& !com.mojang.blaze3d.platform.InputConstants.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_RSHIFT)) shiftArmed = true;
 		for (int i = 0; i < wheelGrow.length; i++) wheelGrow[i] = UiWheel.approach(wheelGrow[i], i == wheelHover ? 1 : 0, 0.5F);
+	}
+
+	/** How long typing has to pause before an input's "change" goes out. */
+	private static final long CHANGE_PAUSE_MS = 250;
+
+	/**
+	 * An input with a "change" click sends it when what is typed stands still for a moment
+	 * (search as you type, Тимур 01.12); Enter still sends "submit" at once.
+	 */
+	private void sendInputChanges() {
+		long now = System.currentTimeMillis();
+		for (Map.Entry<String, UiField> e : fields.entrySet()) {
+			UiField f = e.getValue();
+			if (!f.text.equals(f.changeSeen)) {
+				f.changeSeen = f.text;
+				f.changedAt = now;
+			}
+			if (f.text.equals(f.changeSent) || now - f.changedAt < CHANGE_PAUSE_MS) continue;
+			Node n = null;
+			for (Panel p : panels) {
+				n = byId(p.node(), e.getKey());
+				if (n != null) break;
+			}
+			JsonObject change = n == null || n.flag("disabled") ? null : n.obj("change");
+			f.changeSent = f.text;
+			if (change != null) {
+				send(change);
+				return; // one per tick: the answer re-lays the window
+			}
+		}
 	}
 
 	private boolean chooseWheel(int index) {
