@@ -120,6 +120,63 @@ public final class ShipPayloads {
 		}
 	}
 
+	/**
+	 * Where ship {@code id} is at step {@code tick} of its timeline, and its turn: one step per tick of the pilot
+	 * flying it (each control they send), or per server tick when the server moves it. To clients with the mod
+	 * that see it but do not fly it; they draw it a little behind, between two steps they have, so it glides
+	 * even when the pilot's packets come in bunches (Timur 01.12: «а че так все дергается то»).
+	 */
+	public record Move(int id, int tick, double x, double y, double z, float qx, float qy, float qz, float qw) implements CustomPacketPayload {
+		public static final Type<Move> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "ship_move"));
+		public static final StreamCodec<FriendlyByteBuf, Move> CODEC = StreamCodec.of((buf, m) -> {
+			buf.writeVarInt(m.id);
+			buf.writeVarInt(m.tick);
+			buf.writeDouble(m.x);
+			buf.writeDouble(m.y);
+			buf.writeDouble(m.z);
+			buf.writeFloat(m.qx);
+			buf.writeFloat(m.qy);
+			buf.writeFloat(m.qz);
+			buf.writeFloat(m.qw);
+		}, buf -> new Move(buf.readVarInt(), buf.readVarInt(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readFloat(), buf.readFloat(),
+				buf.readFloat(), buf.readFloat()));
+
+		@Override
+		public Type<Move> type() {
+			return TYPE;
+		}
+	}
+
+	/**
+	 * Who rides ship {@code id} and where: for each rider, the id of their seat entity and its spot in ship
+	 * space (three floats each in {@code spots}). Clients put riders there on the ship as they draw it, not
+	 * on the seat entity, whose moves reach them a tick or so apart from the ship's own (Timur 30.11:
+	 * «пассажир отстаёт от корабля»).
+	 */
+	public record Crew(int id, int[] seats, float[] spots) implements CustomPacketPayload {
+		public static final Type<Crew> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "ship_crew"));
+		public static final StreamCodec<FriendlyByteBuf, Crew> CODEC = StreamCodec.of((buf, c) -> {
+			buf.writeVarInt(c.id);
+			buf.writeVarIntArray(c.seats);
+			for (int i = 0; i < c.seats.length * 3; i++) {
+				buf.writeFloat(c.spots[i]);
+			}
+		}, buf -> {
+			int id = buf.readVarInt();
+			int[] seats = buf.readVarIntArray();
+			float[] spots = new float[seats.length * 3];
+			for (int i = 0; i < spots.length; i++) {
+				spots[i] = buf.readFloat();
+			}
+			return new Crew(id, seats, spots);
+		});
+
+		@Override
+		public Type<Crew> type() {
+			return TYPE;
+		}
+	}
+
 	/** The server did not take the pilot's last move (too fast, into blocks): the ship is here. */
 	public record Correct(int id, double x, double y, double z, float qx, float qy, float qz, float qw) implements CustomPacketPayload {
 		public static final Type<Correct> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-space", "ship_correct_6dof"));
@@ -257,6 +314,8 @@ public final class ShipPayloads {
 		PayloadTypeRegistry.clientboundPlay().register(Pose.TYPE, Pose.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Pilot.TYPE, Pilot.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Correct.TYPE, Correct.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Crew.TYPE, Crew.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Move.TYPE, Move.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Lifts.TYPE, Lifts.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(GlueBoxes.TYPE, GlueBoxes.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Lod.TYPE, Lod.CODEC);

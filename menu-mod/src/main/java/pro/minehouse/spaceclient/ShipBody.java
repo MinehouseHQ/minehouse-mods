@@ -33,6 +33,12 @@ public final class ShipBody implements AutoCloseable {
 	/** Every so far from the ground body's middle, the ground is laid again around the ship (floats stay exact). */
 	private static final double REANCHOR = 512;
 	private static final float FRICTION = 0.6f, RESTITUTION = 0.05f;
+	/**
+	 * The ship's boxes are this much narrower on each side than its blocks (not lower): a ship built into the
+	 * ground (its glue took a layer of it) sits in a pit that fits it exactly, and with sides flush against the pit's
+	 * walls the least tilt wedged it there, so thrust up could not lift it out.
+	 */
+	private static final float SKIN = 0.03f;
 
 	/** The world's blocks, for Box3D. */
 	public interface Terrain {
@@ -120,7 +126,7 @@ public final class ShipBody implements AutoCloseable {
 					continue;
 				}
 				float half = (prev - start + 1) / 2f;
-				Box3D.bodyAddBox(body, half, 0.5f, 0.5f, (start + prev) / 2f, y + 0.5f, z, 1f, FRICTION, RESTITUTION, false);
+				Box3D.bodyAddBox(body, half - SKIN, 0.5f, 0.5f - SKIN, (start + prev) / 2f, y + 0.5f, z, 1f, FRICTION, RESTITUTION, false);
 				start = prev = x;
 			}
 		}
@@ -131,6 +137,10 @@ public final class ShipBody implements AutoCloseable {
 	}
 
 	/** One tick in place of {@link ShipPhysics#step}'s own moving (pull and drag already set in {@code s}). */
+	/** Self-tests: what the last step did. */
+	public static final boolean DEBUG = System.getProperty("minehouse.selftest") != null;
+	public String debug = "";
+
 	public void step(ShipPhysics.State s, ShipPhysics.Controls c, boolean piloted, double power, Terrain terrain) {
 		ticks++;
 		if (!s.pos.equals(lastPos) || !s.rot.equals(lastRot, 1.0e-6f) || !s.velocity.equals(lastVelocity) || !s.spin.equals(lastSpin, 1.0e-6f)) {
@@ -152,10 +162,13 @@ public final class ShipBody implements AutoCloseable {
 			// Like Outer Wilds: on the ground it goes nowhere until thrust up lifts it off; with nobody at the helm
 			// nothing pushes it. Box3D still lets it settle, slide off a slope and tip over.
 			c = ShipPhysics.Controls.NONE;
+		} else if (grounded) {
+			// Lifting off: straight up only, no sliding or turning while it still touches the ground.
+			c = ShipPhysics.Controls.LIFT;
 		}
 
 		// Turning: the mouse's turn, with weight, from how the ship turns now (a bump turns it too).
-		if (piloted && !(grounded && !c.up())) {
+		if (piloted && !grounded) {
 			float maxSpin = ShipPhysics.maxSpin(power), follow = ShipPhysics.spinFollow(power);
 			spin.x += (Mth.clamp(c.turnYaw(), -maxSpin, maxSpin) - spin.x) * follow;
 			spin.y += (Mth.clamp(c.turnPitch(), -maxSpin, maxSpin) - spin.y) * follow;
@@ -190,6 +203,12 @@ public final class ShipBody implements AutoCloseable {
 		Box3D.bodySetDamping(body, linear, piloted ? 0 : 2f);
 
 		Box3D.worldStep(world, 1f / TPS, SUB_STEPS);
+		if (DEBUG) {
+			double[] d = new double[13];
+			Box3D.bodyGet(body, d);
+			debug = String.format(java.util.Locale.ROOT, "grounded %s up %s mass %.1f v before %.3f %.3f %.3f after %.3f %.3f %.3f lift %.3f grav %.3f y %.3f",
+					grounded, c.up(), mass, v.x, v.y, v.z, d[7] / TPS, d[8] / TPS, d[9] / TPS, lift * ShipPhysics.ACCEL * power, s.gravity, d[1]);
+		}
 
 		Box3D.bodyGet(body, b);
 		Vec3 after = new Vec3(b[7], b[8], b[9]).scale(1 / TPS);

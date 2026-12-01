@@ -101,6 +101,8 @@ public final class ShipPhysics {
 	public record Controls(boolean forward, boolean back, boolean left, boolean right, boolean up, boolean down,
 			float turnYaw, float turnPitch, float turnRoll, boolean match) {
 		public static final Controls NONE = new Controls(false, false, false, false, false, false, 0, 0, 0, false);
+		/** Thrust up and nothing else: a ship lifting off the ground. */
+		public static final Controls LIFT = new Controls(false, false, false, false, true, false, 0, 0, 0, false);
 
 		/** Without "match velocity" held. */
 		public Controls(boolean forward, boolean back, boolean left, boolean right, boolean up, boolean down, float turnYaw, float turnPitch,
@@ -335,6 +337,11 @@ public final class ShipPhysics {
 			s.velocity = Vec3.ZERO;
 			s.spin.zero();
 			return;
+		}
+		if (grounded) {
+			// Lifting off: only straight up, no sliding or turning on the ground (Timur 01.12: «на земле нажать
+			// вперёд назад влево вправо» moved it).
+			c = Controls.LIFT;
 		}
 
 		// Turn: the ship's turning follows the mouse, with weight.

@@ -19,6 +19,8 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Pose.TYPE, (payload, context) -> ShipClient.receive(payload));
 		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Pilot.TYPE, (payload, context) -> ShipClient.receive(payload));
 		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Correct.TYPE, (payload, context) -> ShipClient.receive(payload));
+		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Crew.TYPE, (payload, context) -> ShipClient.receive(payload));
+		ClientPlayNetworking.registerGlobalReceiver(ShipPayloads.Move.TYPE, (payload, context) -> ShipClient.receive(payload));
 		ShipClient.rollKey = net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.registerKeyMapping(new net.minecraft.client.KeyMapping(
 				"key.minehouse.ship_roll", com.mojang.blaze3d.platform.InputConstants.KEY_R, pro.minehouse.menu.wardrobe.Wardrobe.CATEGORY));
 		ShipClient.matchKey = net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.registerKeyMapping(new net.minecraft.client.KeyMapping(
@@ -51,6 +53,9 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 		if ("ride".equals(System.getProperty("minehouse.selftest"))) {
 			rideDemo();
 		}
+		if ("takeoff".equals(System.getProperty("minehouse.selftest"))) {
+			takeoffDemo();
+		}
 		if ("still".equals(System.getProperty("minehouse.selftest"))) {
 			// -Pselftest=still: does nothing, no HUD (to film what the demo server puts in front, e.g. -Pdemo=lift).
 			ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -81,7 +86,44 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 			double[] r = ShipClient.rideProbe(client, 1f);
 			if (r != null) {
 				org.slf4j.LoggerFactory.getLogger("minehouse-space-client").info(String.format(java.util.Locale.ROOT,
-						"Ride %d: riding %d, in ship frame (%.3f, %.3f, %.3f), ship speed %.3f", n, (int) r[4], r[0], r[1], r[2], r[3]));
+						"Ride %d: riding %d, in ship frame (%.3f, %.3f, %.3f), ship speed %.3f, seat %d shift %.2f", n, (int) r[4], r[0], r[1], r[2], r[3], (int) r[6], r[5]));
+			}
+		});
+	}
+
+	/**
+	 * -Pselftest=takeoff with space-mod's ./gradlew runShipDemo -Pdemo=takeoff (the ship built on the ground):
+	 * a second still, three seconds of thrust up (space), three of nothing, then thrust down (Shift) until it
+	 * stands again (Timur 01.12: «почему взлёт всё ещё не как в outer wilds»). Logs "Takeoff N:" every tick with
+	 * the ship's height, climb (blocks a tick) and its top; third person from behind, no HUD, for ffmpeg.
+	 */
+	private static void takeoffDemo() {
+		// Ticks 5-20 on the ground: forward, right and a turn, which must not move it (Timur 01.12: «я могу будучи на
+		// земле нажать вперёд назад влево вправо»); 20-80 thrust up, forward too from 50 (in the air it flies on).
+		ShipClient.demoControls = t -> new ShipPhysics.Controls(t >= 5 && t < 20 || t >= 50 && t < 80, false, false, t >= 5 && t < 20,
+				t >= 20 && t < 80, t >= 140, t >= 5 && t < 20 ? 3f : 0, 0, 0);
+		double[] last = { Double.NaN };
+		int[] n = { 0 };
+		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			if (client.level == null || client.player == null) {
+				return;
+			}
+			if (!client.gui.hud.isHidden()) {
+				client.gui.hud.toggle();
+			}
+			client.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK);
+			double[] st = ShipClient.pilotProbe();
+			if (st == null) {
+				return;
+			}
+			int i = ++n[0];
+			double climb = Double.isNaN(last[0]) ? 0 : st[1] - last[0];
+			last[0] = st[1];
+			org.slf4j.LoggerFactory.getLogger("minehouse-space-client").info(String.format(java.util.Locale.ROOT,
+					"Takeoff %d: x %.3f y %.3f z %.3f, climb %.3f, top %.3f %.3f %.3f", i, st[0], st[1], st[2], climb, st[3], st[4], st[5]));
+			if (i >= 260) {
+				org.slf4j.LoggerFactory.getLogger("minehouse-space-client").info("MINEHOUSE_SHIP_DEMO_DONE");
+				client.stop();
 			}
 		});
 	}

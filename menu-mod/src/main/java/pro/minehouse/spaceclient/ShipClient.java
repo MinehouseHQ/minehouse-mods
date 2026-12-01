@@ -69,6 +69,14 @@ public final class ShipClient {
 		final org.joml.Quaternionf target = new org.joml.Quaternionf();
 		int frontX, frontZ = -1;
 		int steps;
+		/** Where the server had it, by step ({@link ShipPayloads.Move}), the last two seconds or so. */
+		final java.util.ArrayDeque<ShipPayloads.Move> moves = new java.util.ArrayDeque<>();
+		/** The step drawn at the end of this client tick: a little behind the newest move. */
+		double clock = Double.NaN;
+		/** How far {@link #clock} is from where it should be, averaged over a second or so. */
+		double lag;
+		/** Where it is drawn, last tick and this one (from {@link #moves}); null before the first move. */
+		Vec3 posO, pos;
 
 		Ship(ShipPayloads.Shape shape) {
 			this.shape = shape;
@@ -145,6 +153,75 @@ public final class ShipClient {
 		}
 	}
 
+	static void receive(ShipPayloads.Move m) {
+		Ship s = SHIPS.get(m.id());
+		if (s == null) {
+			return;
+		}
+		if (!s.moves.isEmpty() && m.tick() <= s.moves.peekLast().tick()) {
+			// A ship reused its id or started over: begin again.
+			s.moves.clear();
+			s.clock = Double.NaN;
+		}
+		s.moves.addLast(m);
+		while (s.moves.size() > 40) {
+			s.moves.removeFirst();
+		}
+	}
+
+	/** How many steps behind the newest move a ship is drawn: room for packets that come late or bunched. */
+	private static final double BEHIND = 4;
+
+	/**
+	 * Moves the clock a tick on, nudged toward {@link #BEHIND} the newest move, and sets where the ship is drawn
+	 * from the two moves round it (no guessing past the newest). True if it is drawn from moves.
+	 */
+	private static boolean glide(Ship s) {
+		if (s.moves.isEmpty()) {
+			return false;
+		}
+		double want = s.moves.peekLast().tick() - BEHIND;
+		if (Double.isNaN(s.clock) || Math.abs(s.clock + 1 - want) > 8) {
+			s.clock = want;
+			s.lag = 0;
+		} else {
+			// Ticks here and there drift apart a little: catch up gently, so no step shows. The pilot's moves come
+			// bunched (two one tick, none the next), so the lag is averaged first: from the raw lag the speed
+			// went up and down a tenth every other tick.
+			s.lag += (want - (s.clock + 1) - s.lag) * 0.1;
+			s.clock += 1 + Mth.clamp(s.lag * 0.05, -0.1, 0.1);
+			// Moves late (the pilot's game or the network stalled): wait at the newest, not run on past it and
+			// jump ahead when they come; the averaged lag then catches up over a second or two.
+			s.clock = Math.min(s.clock, s.moves.peekLast().tick());
+		}
+		ShipPayloads.Move a = null, b = null;
+		for (ShipPayloads.Move m : s.moves) {
+			if (m.tick() <= s.clock) {
+				a = m;
+			} else {
+				b = m;
+				break;
+			}
+		}
+		if (a == null) {
+			a = s.moves.peekFirst();
+		}
+		Vec3 at;
+		org.joml.Quaternionf q = new org.joml.Quaternionf(a.qx(), a.qy(), a.qz(), a.qw());
+		if (b == null || b.tick() == a.tick()) {
+			at = new Vec3(a.x(), a.y(), a.z());
+		} else {
+			double f = Mth.clamp((s.clock - a.tick()) / (b.tick() - a.tick()), 0, 1);
+			at = new Vec3(Mth.lerp(f, a.x(), b.x()), Mth.lerp(f, a.y(), b.y()), Mth.lerp(f, a.z(), b.z()));
+			q.slerp(new org.joml.Quaternionf(b.qx(), b.qy(), b.qz(), b.qw()), (float) f);
+		}
+		s.posO = s.pos == null ? at : s.pos;
+		s.pos = at;
+		s.rotO.set(s.rot);
+		s.rot.set(q).normalize();
+		return true;
+	}
+
 	static void receive(ShipPayloads.Pose pose) {
 		Ship s = SHIPS.get(pose.id());
 		if (s != null) {
@@ -173,6 +250,9 @@ public final class ShipClient {
 	static void receive(ShipPayloads.Correct c) {
 		Piloting p = piloting;
 		if (p != null && p.id == c.id()) {
+			if (System.getProperty("minehouse.selftest") != null) {
+				org.slf4j.LoggerFactory.getLogger("minehouse-space-client").info("Ship corrected: was {}, now {} {} {}", p.state.pos, c.x(), c.y(), c.z());
+			}
 			ShipPhysics.State st = p.state;
 			st.pos = p.posO = new Vec3(c.x(), c.y(), c.z());
 			st.turnTo(new org.joml.Quaternionf(c.qx(), c.qy(), c.qz(), c.qw()));
@@ -181,7 +261,22 @@ public final class ShipClient {
 		}
 	}
 
+	/** A rider's seat on a ship: which ship, and the seat's spot in ship space ({@link ShipPayloads.Crew}). */
+	private record Aboard(int ship, Vec3 spot) {
+	}
+
+	/** By seat entity id: every seat on the ships in sight. */
+	private static final Map<Integer, Aboard> ABOARD = new HashMap<>();
+
+	static void receive(ShipPayloads.Crew c) {
+		ABOARD.values().removeIf(a -> a.ship == c.id());
+		for (int i = 0; i < c.seats().length; i++) {
+			ABOARD.put(c.seats()[i], new Aboard(c.id(), new Vec3(c.spots()[i * 3], c.spots()[i * 3 + 1], c.spots()[i * 3 + 2])));
+		}
+	}
+
 	static void receive(ShipPayloads.Gone gone) {
+		ABOARD.values().removeIf(a -> a.ship == gone.id());
 		SHIPS.remove(gone.id());
 		if (piloting != null && piloting.id == gone.id()) {
 			setPiloting(null);
@@ -189,6 +284,7 @@ public final class ShipClient {
 	}
 
 	static void clear() {
+		ABOARD.clear();
 		SHIPS.clear();
 		ridingShip = -1;
 		setPiloting(null);
@@ -221,7 +317,7 @@ public final class ShipClient {
 			c = demoControls.apply(++predictTicks);
 		} else {
 			net.minecraft.world.entity.player.Input in = mc.player.input.keyPresses;
-			c = new ShipPhysics.Controls(in.forward(), in.backward(), in.left(), in.right(), in.jump(), in.sprint(), turnYaw, turnPitch, turnRoll,
+			c = new ShipPhysics.Controls(in.forward(), in.backward(), in.left(), in.right(), in.jump(), in.shift() || in.sprint(), turnYaw, turnPitch, turnRoll,
 					matchKey != null && matchKey.isDown());
 		}
 		turnYaw = turnPitch = turnRoll = 0;
@@ -351,20 +447,60 @@ public final class ShipClient {
 	 */
 	public static Vec3 riderShift(Entity vehicle, Entity passenger) {
 		Piloting p = piloting;
-		if (p == null) {
-			return null;
-		}
-		Ship s = SHIPS.get(p.id);
-		if (s == null) {
-			return null;
-		}
-		if (vehicle.getId() == p.seat) {
-			return p.seatPos().subtract(vehicle.position());
-		}
-		if (vehicle.getId() == s.shape.root()) {
-			return p.state.pos.subtract(vehicle.position());
+		Ship s = p == null ? null : SHIPS.get(p.id);
+		if (s != null) {
+			if (vehicle.getId() == p.seat) {
+				return p.seatPos().subtract(vehicle.position());
+			}
+			if (vehicle.getId() == s.shape.root()) {
+				return p.state.pos.subtract(vehicle.position());
+			}
 		}
 		return null;
+	}
+
+	/**
+	 * Riders on any other seat (a passenger here, or someone seen riding): onto their spot on the ship as it
+	 * is drawn, once every entity moved this tick. The seat's own moves reach this client a tick or so apart
+	 * from the ship's, and the rider trailed it by blocks (Timur 30.11: «пассажир отстаёт от корабля»).
+	 */
+	private static void placeRiders(Minecraft mc) {
+		if (ABOARD.isEmpty()) {
+			return;
+		}
+		for (Player rider : mc.level.players()) {
+			if (rider == mc.player && atHelm(mc)) {
+				// The pilot here sits where this client flies the ship already (riderShift).
+				continue;
+			}
+			Entity seat = rider.getVehicle();
+			Vec3 shift = seat == null ? null : aboardShift(seat);
+			if (shift != null) {
+				// Where the seat would put the rider (as positionRider does), from where the seat is on the ship:
+				// not added to the rider's position, which the seat does not reset every tick (not ticked here).
+				Vec3 at = seat.getPassengerRidingPosition(rider).add(shift).subtract(rider.getVehicleAttachmentPoint(seat));
+				rider.setPos(at.x, at.y, at.z);
+			}
+		}
+	}
+
+	/** From where {@code vehicle} is to where it is on its ship as drawn, or null for no ship seat. */
+	private static Vec3 aboardShift(Entity vehicle) {
+		Aboard a = ABOARD.get(vehicle.getId());
+		Ship on = a == null ? null : SHIPS.get(a.ship);
+		Minecraft mc = Minecraft.getInstance();
+		if (on == null || mc.level == null) {
+			return null;
+		}
+		Vec3 at = drawAt(mc, on, 1f);
+		if (at == null) {
+			return null;
+		}
+		org.joml.Vector3f v = on.orientation(1f).transform(new org.joml.Vector3f((float) a.spot.x, (float) a.spot.y, (float) a.spot.z));
+		Vec3 seat = at.add(v.x, v.y + ShipPhysics.RIDE_DROP, v.z);
+		// The seat here can trail the ship by tens of blocks (seen 58 at speed); only far beyond that is it
+		// stale (a seat id reused): then leave it to the server.
+		return seat.distanceToSqr(vehicle.position()) > 512 * 512 ? null : seat.subtract(vehicle.position());
 	}
 
 	/** Where to draw a ship: where this client flies it, or its root display. */
@@ -372,6 +508,10 @@ public final class ShipClient {
 		Piloting p = piloting;
 		if (p != null && p.id == s.shape.id() && atHelm(mc)) {
 			return p.posO.lerp(p.state.pos, partial);
+		}
+		if (s.pos != null) {
+			// From the server's moves, a little behind (glide): smooth whatever the packets do.
+			return s.posO.lerp(s.pos, partial);
 		}
 		Entity root = mc.level.getEntity(s.shape.root());
 		return root == null ? null : root.getPosition(partial);
@@ -405,8 +545,25 @@ public final class ShipClient {
 		Vec3 at = drawAt(mc, ship, partial);
 		Vec3 me = mc.player.getPosition(partial);
 		org.joml.Vector3f off = ship.orientation(partial).transformInverse(new org.joml.Vector3f((float) (me.x - at.x), (float) (me.y - at.y), (float) (me.z - at.z)));
-		double speed = best.position().distanceTo(new Vec3(best.xo, best.yo, best.zo));
-		return new double[] { off.x, off.y, off.z, speed, mc.player.getVehicle() != null ? 1 : 0 };
+		// As drawn: a ship that glides shows an even speed from tick to tick, one that jerks does not.
+		Vec3 now = drawAt(mc, ship, 1f), before = drawAt(mc, ship, 0f);
+		double speed = now == null || before == null ? 0 : now.distanceTo(before);
+		Entity v = mc.player.getVehicle();
+		Vec3 shift = v == null ? null : aboardShift(v);
+		return new double[] { off.x, off.y, off.z, speed, v != null ? 1 : 0, shift == null ? -1 : shift.length(), v == null ? -1 : v.getId() };
+	}
+
+	/** For the takeoff self-test: the ship this client flies, {x, y, z, top x, y, z}, or null. */
+	static double[] pilotProbe() {
+		Piloting p = piloting;
+		if (p == null) {
+			return null;
+		}
+		org.joml.Vector3f top = p.state.dir(0, 1, 0);
+		if (p.state.body != null && ShipBody.DEBUG) {
+			org.slf4j.LoggerFactory.getLogger("minehouse-space-client").info("Box3D: {}", p.state.body.debug);
+		}
+		return new double[] { p.state.pos.x, p.state.pos.y, p.state.pos.z, top.x, top.y, top.z };
 	}
 
 	static String debug() {
@@ -532,12 +689,17 @@ public final class ShipClient {
 			if (p != null && p.id == s.shape.id() && atHelm(mc)) {
 				continue;
 			}
+			if (glide(s)) {
+				continue;
+			}
 			s.rotO.set(s.rot);
 			if (s.steps > 0) {
 				s.rot.slerp(s.target, 1f / s.steps).normalize();
 				s.steps--;
 			}
 		}
+		// After the ships moved: riders go where their ship is now.
+		placeRiders(mc);
 	}
 
 	/** The ship displays this model draws instead. */
