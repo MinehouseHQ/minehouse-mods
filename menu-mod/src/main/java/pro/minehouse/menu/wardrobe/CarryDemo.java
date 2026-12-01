@@ -70,10 +70,14 @@ final class CarryDemo {
 					client.options.keyUp.setDown(false);
 					client.options.setCameraType(CameraType.FIRST_PERSON);
 				}
-				case 330 -> c.sendCommand("cosmetics carry @s");
-				case 360 -> shot(client, "carry-8-put-down.png");
-				case 370 -> client.stop();
+				case 325 -> client.options.keyJump.setDown(true);
+				case 351 -> client.options.keyJump.setDown(false);
+				case 380 -> c.sendCommand("cosmetics carry @s");
+				case 400 -> shot(client, "carry-8-put-down.png");
+				case 410 -> client.stop();
 				default -> {
+					// Jumping in place, every tick: the pet must bob smoothly, not jitter.
+					if (ticks > 325 && ticks <= 350) shot(client, String.format("jump-%02d.png", ticks - 325));
 				}
 			}
 		});

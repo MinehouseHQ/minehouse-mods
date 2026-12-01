@@ -115,19 +115,25 @@ public final class PetCarry {
 	/** The display's pitch per degree of the camera's, so the pet (facing you) tilts with your view. */
 	private static final float PET_TILT = -1;
 	/**
-	 * Sway in first person: turning the camera leaves the pet and arms {@code SWAY_TURN} of the turn
-	 * behind, walking leaves them {@code SWAY_MOVE} blocks behind per block/tick of speed change, and a
-	 * spring ({@code SWAY_K}, damping {@code SWAY_DAMP}, a little under critical so it overshoots once)
-	 * brings them back.
+	 * Sway in first person. Each frame we measure how fast the camera turns and moves (from the
+	 * interpolated view, so it is smooth between ticks, then low-passed), and the pet and arms aim to
+	 * lag behind it: turning, {@code SWAY_TURN} seconds of the turn; moving, {@code SWAY_MOVE} seconds
+	 * of the change in speed (fast minus slow average, so a steady walk or fall leaves no offset). The
+	 * aim is soft-limited ({@code tanh}) to {@code SWAY_MAX_DEG} / {@code SWAY_MAX_POS} (up and down
+	 * {@code SWAY_MAX_UP}), never clamped hard, and a spring ({@code SWAY_K}, damping {@code SWAY_DAMP},
+	 * a little under critical) follows it, so a jump or a flick bobs once instead of jittering.
 	 */
-	private static final float SWAY_TURN = .22F, SWAY_MAX_DEG = 14, SWAY_MOVE = .5F, SWAY_MAX_POS = .12F,
-			SWAY_K = 90, SWAY_DAMP = 12;
+	private static final float SWAY_TURN = .05F, SWAY_MAX_DEG = 10, SWAY_MOVE = .06F, SWAY_MAX_POS = .08F,
+			SWAY_MAX_UP = .05F, SWAY_K = 110, SWAY_DAMP = 15, SWAY_FAST = .04F, SWAY_SLOW = .3F;
 
 	/** Sway now: yaw and pitch, degrees, and camera-space offset (right, up, forward), blocks. */
 	private static float swayYaw, swayPitch, swayX, swayY, swayZ;
 	private static float swayYawV, swayPitchV, swayXV, swayYV, swayZV;
+	/** Low-passed camera turn (degrees/s) and fast and slow movement (blocks/s, camera space). */
+	private static float turnYaw, turnPitch;
+	private static final float[] moveFast = new float[3], moveSlow = new float[3];
 	private static float lastYaw, lastPitch;
-	private static double lastRight, lastUp, lastForward;
+	private static Vec3 lastEye;
 	private static long lastNanos;
 
 	private static final Set<Integer> carrying = new HashSet<>();
@@ -248,35 +254,50 @@ public final class PetCarry {
 	}
 
 	/**
-	 * Steps the first-person sway to this frame: what the camera turned and how the player's speed
-	 * (in camera space) changed since the last frame push the pet and arms behind, a spring pulls back.
+	 * Steps the first-person sway to this frame (see {@link #SWAY_TURN}). Called for every draw of the
+	 * pet, so a second call in the same frame only reuses what the first one worked out.
 	 */
 	private static void sway(Player owner, float partialTick) {
 		long now = System.nanoTime();
-		float yaw = owner.getViewYRot(partialTick), pitch = owner.getViewXRot(partialTick);
-		Vec3 v = owner.getDeltaMovement();
-		double y = Math.toRadians(yaw);
-		double right = -v.x * Math.cos(y) - v.z * Math.sin(y);
-		double forward = -v.x * Math.sin(y) + v.z * Math.cos(y);
-		double up = v.y;
 		float dt = (now - lastNanos) / 1e9F;
-		if (lastNanos == 0 || dt > .25F) {
+		if (lastNanos != 0 && dt < .001F) {
+			return;
+		}
+		float yaw = owner.getViewYRot(partialTick), pitch = owner.getViewXRot(partialTick);
+		Vec3 eye = owner.getEyePosition(partialTick);
+		if (lastNanos == 0 || dt > .25F || lastEye == null || eye.distanceToSqr(lastEye) > 4) {
 			swayYaw = swayPitch = swayX = swayY = swayZ = 0;
 			swayYawV = swayPitchV = swayXV = swayYV = swayZV = 0;
-		} else if (dt > 0) {
-			swayYaw = Mth.clamp(swayYaw - Mth.wrapDegrees(yaw - lastYaw) * SWAY_TURN, -SWAY_MAX_DEG, SWAY_MAX_DEG);
-			swayPitch = Mth.clamp(swayPitch - (pitch - lastPitch) * SWAY_TURN, -SWAY_MAX_DEG, SWAY_MAX_DEG);
-			swayX = Mth.clamp(swayX - (float) (right - lastRight) * SWAY_MOVE, -SWAY_MAX_POS, SWAY_MAX_POS);
-			swayY = Mth.clamp(swayY - (float) (up - lastUp) * SWAY_MOVE, -SWAY_MAX_POS, SWAY_MAX_POS);
-			swayZ = Mth.clamp(swayZ - (float) (forward - lastForward) * SWAY_MOVE, -SWAY_MAX_POS, SWAY_MAX_POS);
+			turnYaw = turnPitch = 0;
+			java.util.Arrays.fill(moveFast, 0);
+			java.util.Arrays.fill(moveSlow, 0);
+		} else {
+			double y = Math.toRadians(yaw);
+			Vec3 d = eye.subtract(lastEye).scale(1 / dt);
+			float[] move = {
+					(float) (-d.x * Math.cos(y) - d.z * Math.sin(y)),
+					(float) d.y,
+					(float) (-d.x * Math.sin(y) + d.z * Math.cos(y))};
+			float fast = 1 - (float) Math.exp(-dt / SWAY_FAST), slow = 1 - (float) Math.exp(-dt / SWAY_SLOW);
+			turnYaw += (Mth.wrapDegrees(yaw - lastYaw) / dt - turnYaw) * fast;
+			turnPitch += ((pitch - lastPitch) / dt - turnPitch) * fast;
+			for (int i = 0; i < 3; i++) {
+				moveFast[i] += (move[i] - moveFast[i]) * fast;
+				moveSlow[i] += (move[i] - moveSlow[i]) * slow;
+			}
+			float aimYaw = -soft(turnYaw * SWAY_TURN, SWAY_MAX_DEG);
+			float aimPitch = -soft(turnPitch * SWAY_TURN, SWAY_MAX_DEG);
+			float aimX = -soft((moveFast[0] - moveSlow[0]) * SWAY_MOVE, SWAY_MAX_POS);
+			float aimY = -soft((moveFast[1] - moveSlow[1]) * SWAY_MOVE, SWAY_MAX_UP);
+			float aimZ = -soft((moveFast[2] - moveSlow[2]) * SWAY_MOVE, SWAY_MAX_POS);
 			// Small steps keep the spring stable at low frame rates.
-			for (float left = dt; left > 0; left -= .01F) {
-				float h = Math.min(left, .01F);
-				swayYawV += (-SWAY_K * swayYaw - SWAY_DAMP * swayYawV) * h;
-				swayPitchV += (-SWAY_K * swayPitch - SWAY_DAMP * swayPitchV) * h;
-				swayXV += (-SWAY_K * swayX - SWAY_DAMP * swayXV) * h;
-				swayYV += (-SWAY_K * swayY - SWAY_DAMP * swayYV) * h;
-				swayZV += (-SWAY_K * swayZ - SWAY_DAMP * swayZV) * h;
+			for (float left = dt; left > 0; left -= .005F) {
+				float h = Math.min(left, .005F);
+				swayYawV += (SWAY_K * (aimYaw - swayYaw) - SWAY_DAMP * swayYawV) * h;
+				swayPitchV += (SWAY_K * (aimPitch - swayPitch) - SWAY_DAMP * swayPitchV) * h;
+				swayXV += (SWAY_K * (aimX - swayX) - SWAY_DAMP * swayXV) * h;
+				swayYV += (SWAY_K * (aimY - swayY) - SWAY_DAMP * swayYV) * h;
+				swayZV += (SWAY_K * (aimZ - swayZ) - SWAY_DAMP * swayZV) * h;
 				swayYaw += swayYawV * h;
 				swayPitch += swayPitchV * h;
 				swayX += swayXV * h;
@@ -287,9 +308,12 @@ public final class PetCarry {
 		lastNanos = now;
 		lastYaw = yaw;
 		lastPitch = pitch;
-		lastRight = right;
-		lastUp = up;
-		lastForward = forward;
+		lastEye = eye;
+	}
+
+	/** {@code x}, smoothly limited to ±{@code max}. */
+	private static float soft(float x, float max) {
+		return max * (float) Math.tanh(x / max);
 	}
 
 	/** First-person sway for the arms, so they move with the pet: yaw, pitch (degrees) and right, up, forward (blocks). */
