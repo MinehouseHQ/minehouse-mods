@@ -42,7 +42,7 @@ abstract class FirstPersonHandsAndItemsRendererMixin {
 
 	/**
 	 * Your own pet in your arms (PetCarry): no held items, both bare arms from the bottom of the
-	 * screen reaching under the pet, like the two-handed map, swaying with the camera.
+	 * screen reaching under the pet, like the two-handed map, swaying with the pet.
 	 */
 	private void minehouse$carryArms(PoseStack pose, SubmitNodeCollector nodes, PlayerRenderState player, FirstPersonHandsAndItemsRenderState hands) {
 		var avatar = player.avatarRenderState;
@@ -50,8 +50,10 @@ abstract class FirstPersonHandsAndItemsRendererMixin {
 			return;
 		}
 		pose.pushPose();
-		pose.rotateDegrees(Axis.XP, (hands.viewXRot - hands.xBob) * .1F);
-		pose.rotateDegrees(Axis.YP, (hands.viewYRot - hands.yBob) * .1F);
+		// The same sway as the pet (PetCarry.sway), turned about the eye: the arms stay in it.
+		pose.translate(PetCarry.swayX(), PetCarry.swayY(), -PetCarry.swayZ());
+		pose.rotateDegrees(Axis.YP, -PetCarry.swayYaw());
+		pose.rotateDegrees(Axis.XP, -PetCarry.swayPitch());
 		pose.translate(0, PetCarry.ARMS_Y + Mth.sin(avatar.ageInTicks * .09F) * .006F, PetCarry.ARMS_Z);
 		pose.rotateDegrees(Axis.XP, PetCarry.ARMS_TILT);
 		for (HumanoidArm arm : HumanoidArm.values()) {

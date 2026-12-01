@@ -25,9 +25,14 @@ final class CarryDemo {
 			var me = client.player;
 			var c = me.connection;
 			switch (ticks) {
+				case 20 -> {
+					// A death from an earlier run is saved in the dev world.
+					if (me.isDeadOrDying()) c.send(new net.minecraft.network.protocol.game.ServerboundClientCommandPacket(net.minecraft.network.protocol.game.ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
+				}
 				case 40 -> {
 					c.sendCommand("time set noon");
 					c.sendCommand("gamerule advance_time false");
+					c.sendCommand("difficulty peaceful");
 					c.sendCommand("cosmetics give @s " + pet);
 				}
 				case 50 -> c.sendCommand("cosmetics wear " + pet);
@@ -48,7 +53,10 @@ final class CarryDemo {
 				}
 				case 245 -> shot(client, "carry-4-walking.png");
 				case 250 -> client.options.keyUp.setDown(false);
-				case 251, 252, 253, 254, 255, 256, 257, 258 -> me.setYRot(me.getYRot() + 12);
+				case 251, 252, 253, 254, 255, 256, 257, 258 -> {
+					me.setYRot(me.getYRot() + 12);
+					if (ticks == 254) shot(client, "carry-4b-turning.png");
+				}
 				case 262 -> client.options.setCameraType(CameraType.THIRD_PERSON_BACK);
 				case 280 -> shot(client, "carry-5-behind.png");
 				case 285 -> client.options.setCameraType(CameraType.THIRD_PERSON_FRONT);

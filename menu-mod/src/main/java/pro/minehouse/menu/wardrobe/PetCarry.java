@@ -89,6 +89,21 @@ public final class PetCarry {
 	public static final float ARMS_Y = .1F, ARMS_Z = -.72F, ARMS_TILT = 0, ARMS_IN = .06F;
 	/** The display's pitch per degree of the camera's, so the pet (facing you) tilts with your view. */
 	private static final float PET_TILT = -1;
+	/**
+	 * Sway in first person: turning the camera leaves the pet and arms {@code SWAY_TURN} of the turn
+	 * behind, walking leaves them {@code SWAY_MOVE} blocks behind per block/tick of speed change, and a
+	 * spring ({@code SWAY_K}, damping {@code SWAY_DAMP}, a little under critical so it overshoots once)
+	 * brings them back.
+	 */
+	private static final float SWAY_TURN = .22F, SWAY_MAX_DEG = 14, SWAY_MOVE = .5F, SWAY_MAX_POS = .12F,
+			SWAY_K = 90, SWAY_DAMP = 12;
+
+	/** Sway now: yaw and pitch, degrees, and camera-space offset (right, up, forward), blocks. */
+	private static float swayYaw, swayPitch, swayX, swayY, swayZ;
+	private static float swayYawV, swayPitchV, swayXV, swayYV, swayZV;
+	private static float lastYaw, lastPitch;
+	private static double lastRight, lastUp, lastForward;
+	private static long lastNanos;
 
 	private static final Set<Integer> carrying = new HashSet<>();
 	/** By player id; {@link #byDisplay} finds the same from the pet's display. */
@@ -171,17 +186,19 @@ public final class PetCarry {
 		float half = c.height() / 2;
 		if (firstPerson(owner)) {
 			Vec3 eye = owner.getEyePosition(partialTick);
-			yaw = owner.getViewYRot(partialTick);
-			pitch = owner.getViewXRot(partialTick);
-			float ahead = VIEW_AHEAD + VIEW_AHEAD_PER_HEIGHT * c.height();
-			float down = VIEW_TOP * ahead + half;
+			sway(owner, partialTick);
+			yaw = owner.getViewYRot(partialTick) + swayYaw;
+			pitch = owner.getViewXRot(partialTick) + swayPitch;
+			float ahead = VIEW_AHEAD + VIEW_AHEAD_PER_HEIGHT * c.height() + swayZ;
+			float down = VIEW_TOP * ahead + half - swayY;
 			// Held like the arms, fixed to the camera: its middle at (ahead, down) in camera space and
 			// its up along the camera's up, so it tilts with the hands when you look down or up.
 			double p = Math.toRadians(pitch);
 			double horiz = ahead * Math.cos(p) - (down + half) * Math.sin(p);
 			double vert = -ahead * Math.sin(p) - (down + half) * Math.cos(p);
 			double y = Math.toRadians(yaw);
-			pos = new Vec3(eye.x - Math.sin(y) * horiz, eye.y + vert, eye.z + Math.cos(y) * horiz);
+			// Right of the camera is (-cos yaw, 0, -sin yaw).
+			pos = new Vec3(eye.x - Math.sin(y) * horiz - Math.cos(y) * swayX, eye.y + vert, eye.z + Math.cos(y) * horiz - Math.sin(y) * swayX);
 		} else {
 			Vec3 feet = owner.getPosition(partialTick);
 			// The head's yaw: the body is drawn turned with it ({@link #extract}).
@@ -196,6 +213,72 @@ public final class PetCarry {
 		// Held facing its owner, tilted with the camera in first person.
 		state.entityYRot = yaw + 180;
 		state.entityXRot = PET_TILT * pitch;
+	}
+
+	/**
+	 * Steps the first-person sway to this frame: what the camera turned and how the player's speed
+	 * (in camera space) changed since the last frame push the pet and arms behind, a spring pulls back.
+	 */
+	private static void sway(Player owner, float partialTick) {
+		long now = System.nanoTime();
+		float yaw = owner.getViewYRot(partialTick), pitch = owner.getViewXRot(partialTick);
+		Vec3 v = owner.getDeltaMovement();
+		double y = Math.toRadians(yaw);
+		double right = -v.x * Math.cos(y) - v.z * Math.sin(y);
+		double forward = -v.x * Math.sin(y) + v.z * Math.cos(y);
+		double up = v.y;
+		float dt = (now - lastNanos) / 1e9F;
+		if (lastNanos == 0 || dt > .25F) {
+			swayYaw = swayPitch = swayX = swayY = swayZ = 0;
+			swayYawV = swayPitchV = swayXV = swayYV = swayZV = 0;
+		} else if (dt > 0) {
+			swayYaw = Mth.clamp(swayYaw - Mth.wrapDegrees(yaw - lastYaw) * SWAY_TURN, -SWAY_MAX_DEG, SWAY_MAX_DEG);
+			swayPitch = Mth.clamp(swayPitch - (pitch - lastPitch) * SWAY_TURN, -SWAY_MAX_DEG, SWAY_MAX_DEG);
+			swayX = Mth.clamp(swayX - (float) (right - lastRight) * SWAY_MOVE, -SWAY_MAX_POS, SWAY_MAX_POS);
+			swayY = Mth.clamp(swayY - (float) (up - lastUp) * SWAY_MOVE, -SWAY_MAX_POS, SWAY_MAX_POS);
+			swayZ = Mth.clamp(swayZ - (float) (forward - lastForward) * SWAY_MOVE, -SWAY_MAX_POS, SWAY_MAX_POS);
+			// Small steps keep the spring stable at low frame rates.
+			for (float left = dt; left > 0; left -= .01F) {
+				float h = Math.min(left, .01F);
+				swayYawV += (-SWAY_K * swayYaw - SWAY_DAMP * swayYawV) * h;
+				swayPitchV += (-SWAY_K * swayPitch - SWAY_DAMP * swayPitchV) * h;
+				swayXV += (-SWAY_K * swayX - SWAY_DAMP * swayXV) * h;
+				swayYV += (-SWAY_K * swayY - SWAY_DAMP * swayYV) * h;
+				swayZV += (-SWAY_K * swayZ - SWAY_DAMP * swayZV) * h;
+				swayYaw += swayYawV * h;
+				swayPitch += swayPitchV * h;
+				swayX += swayXV * h;
+				swayY += swayYV * h;
+				swayZ += swayZV * h;
+			}
+		}
+		lastNanos = now;
+		lastYaw = yaw;
+		lastPitch = pitch;
+		lastRight = right;
+		lastUp = up;
+		lastForward = forward;
+	}
+
+	/** First-person sway for the arms, so they move with the pet: yaw, pitch (degrees) and right, up, forward (blocks). */
+	public static float swayYaw() {
+		return swayYaw;
+	}
+
+	public static float swayPitch() {
+		return swayPitch;
+	}
+
+	public static float swayX() {
+		return swayX;
+	}
+
+	public static float swayY() {
+		return swayY;
+	}
+
+	public static float swayZ() {
+		return swayZ;
 	}
 
 	/** Your own carried pet seen from your eyes: drawn low ahead of the camera, held by both first-person arms. */
