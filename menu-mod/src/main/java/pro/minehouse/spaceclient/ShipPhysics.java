@@ -44,6 +44,22 @@ public final class ShipPhysics {
 	}
 
 	/** Where a ship is and how it moves; {@code front} is the way its pilot looks as built, in ship space. */
+	/** Outer Wilds: sitting down landed, thrust up must be held this long (1 s) before the engines push at all. */
+	public static final int IGNITION_TICKS = 20;
+
+	/** Whether the ship may lift off now: false while the engines light (thrust up held for {@link #IGNITION_TICKS}). */
+	static boolean ignite(State s, Controls c, boolean piloted) {
+		if (!piloted) {
+			s.ignition = 0;
+			return false;
+		}
+		if (s.ignition >= IGNITION_TICKS) {
+			return true;
+		}
+		s.ignition = c.up() ? s.ignition + 1 : 0;
+		return s.ignition >= IGNITION_TICKS;
+	}
+
 	public static class State {
 		public Vec3 pos;
 		public Vec3 velocity = Vec3.ZERO;
@@ -64,6 +80,9 @@ public final class ShipPhysics {
 		public final int frontX, frontZ;
 		/** The ship as a Box3D body, when Box3D is here ({@link ShipBody}); null: {@link #step}'s own simple moving. */
 		public ShipBody body;
+		/** Ignition (Outer Wilds): ticks thrust up has been held while landed; at {@link #IGNITION_TICKS} the engines
+		 * are lit and stay lit until the pilot leaves the helm. */
+		public int ignition;
 
 		public State(Vec3 pos, float yaw, int frontX, int frontZ) {
 			this.pos = pos;
@@ -159,6 +178,39 @@ public final class ShipPhysics {
 	}
 
 	/** {@code q} turned by {@code yaw}, {@code pitch} and {@code roll} degrees about the ship's own axes. */
+	/**
+	 * Auto-roll in the air, as Outer Wilds does in a planet's atmosphere (Timur 01.12: «да сделай»): the ship rolls
+	 * about its nose until its belly faces the ground. Only roll, never pitch. Strength: the roll error in degrees (at
+	 * most 90) × 0.015 rad/s², weighted by how level the nose is (1 level, 0 straight up or down). Returns degrees a
+	 * tick to add to {@link State#spin}'s roll this tick.
+	 */
+	public static float autoRoll(State s) {
+		if (s.space || s.gravity <= 0) {
+			return 0;
+		}
+		Vector3f up = new Vector3f((float) -s.down.x, (float) -s.down.y, (float) -s.down.z);
+		float level = 1 - Math.abs(s.dir(s.frontX, 0, s.frontZ).dot(up));
+		float err = rollError(s.rot, s, up);
+		if (level < 1.0e-3f || err < 0.5f) {
+			return 0;
+		}
+		// Which way: the roll that makes the error smaller.
+		float sign = rollError(turned(s.rot, 0, 0, 1, s.frontX, s.frontZ), s, up) < err ? 1 : -1;
+		return sign * Math.min(err, 90) * 0.015f * level * Mth.RAD_TO_DEG / 400f;
+	}
+
+	/** Degrees between the ship's top and the way up, seen along its nose. */
+	private static float rollError(Quaternionfc rot, State s, Vector3f up) {
+		Vector3f nose = rot.transform(new Vector3f(s.frontX, 0, s.frontZ), new Vector3f());
+		Vector3f top = rot.transform(new Vector3f(0, 1, 0), new Vector3f());
+		Vector3f flat = new Vector3f(up).sub(new Vector3f(nose).mul(up.dot(nose)));
+		if (flat.lengthSquared() < 1.0e-8f) {
+			return 0;
+		}
+		flat.normalize();
+		return (float) Math.toDegrees(Math.acos(Mth.clamp(top.dot(flat), -1f, 1f)));
+	}
+
 	public static Quaternionf turned(Quaternionfc q, float yaw, float pitch, float roll, int frontX, int frontZ) {
 		Quaternionf next = new Quaternionf(q);
 		if (yaw != 0) {
@@ -331,9 +383,12 @@ public final class ShipPhysics {
 		}
 		// Standing on the ground (Timur 30.11, like Outer Wilds: «чтобы взлетел, надо зажать пробел»): the ship
 		// sits on it and goes nowhere, whatever else is pressed, until thrust up lifts it off.
-		boolean grounded = s.gravity > 0 && s.velocity.dot(s.down) >= -1.0e-3
+		// Only on its belly (Outer Wilds): upside down or on its side every thruster and turn works.
+		Vector3f belly = s.dir(0, 1, 0);
+		boolean grounded = s.gravity > 0 && s.velocity.dot(s.down) >= -1.0e-3 && -(belly.x * s.down.x + belly.y * s.down.y + belly.z * s.down.z) > 0.7
 				&& !fits.fits(s.pos.add(s.down.scale(GROUND_PROBE)), s.rot);
-		if (grounded && !c.up()) {
+		boolean lit = ignite(s, c, piloted);
+		if (grounded && (!c.up() || !lit)) {
 			s.velocity = Vec3.ZERO;
 			s.spin.zero();
 			return;
@@ -348,7 +403,7 @@ public final class ShipPhysics {
 		float maxSpin = maxSpin(power), follow = spinFollow(power);
 		s.spin.x += (Mth.clamp(c.turnYaw(), -maxSpin, maxSpin) - s.spin.x) * follow;
 		s.spin.y += (Mth.clamp(c.turnPitch(), -maxSpin, maxSpin) - s.spin.y) * follow;
-		s.spin.z += (Mth.clamp(c.turnRoll(), -maxSpin, maxSpin) - s.spin.z) * follow;
+		s.spin.z += (Mth.clamp(c.turnRoll(), -maxSpin, maxSpin) - s.spin.z) * follow + (piloted ? autoRoll(s) : 0);
 		if (s.spin.lengthSquared() < 1.0e-4f) {
 			s.spin.zero();
 		} else {

@@ -141,6 +141,11 @@ public final class ShipBody implements AutoCloseable {
 	public static final boolean DEBUG = System.getProperty("minehouse.selftest") != null;
 	public String debug = "";
 
+	/** Faster than this (blocks/tick, 5 m/s in Outer Wilds) it is not landed, touching or not. */
+	static final double LANDED_SPEED = 0.25;
+	/** Whether the last step found it landed on its belly. */
+	public boolean landed;
+
 	public void step(ShipPhysics.State s, ShipPhysics.Controls c, boolean piloted, double power, Terrain terrain) {
 		ticks++;
 		if (!s.pos.equals(lastPos) || !s.rot.equals(lastRot, 1.0e-6f) || !s.velocity.equals(lastVelocity) || !s.spin.equals(lastSpin, 1.0e-6f)) {
@@ -156,14 +161,21 @@ public final class ShipBody implements AutoCloseable {
 		Vec3 v = new Vec3(b[7], b[8], b[9]).scale(1 / TPS);
 		Vector3f spin = shipSpin(s, new Vector3f((float) b[10], (float) b[11], (float) b[12]));
 		float mass = Math.max(Box3D.bodyMass(body), 1e-3f);
-		Vec3 up = s.down.scale(-1);
-		boolean grounded = s.gravity > 0 && Box3D.bodyTouching(body, (float) up.x, (float) up.y, (float) up.z, 0.5f) > 0;
-		if (!piloted || grounded && !c.up()) {
-			// Like Outer Wilds: on the ground it goes nowhere until thrust up lifts it off; with nobody at the helm
-			// nothing pushes it. Box3D still lets it settle, slide off a slope and tip over.
+		// Landed, as Outer Wilds has it: standing on its own belly (the ground pushes along the ship's up, however the
+		// ship is turned) and hardly moving. Upside down or on its side it is not: every thruster and turn works, and
+		// thrust down (then pointing at the sky) or sideways takes it off (Timur 01.12: «когда я перевёрнут, я не могу
+		// взлететь»).
+		Vector3f belly = s.dir(0, 1, 0);
+		boolean grounded = s.gravity > 0 && v.length() < LANDED_SPEED && Box3D.bodyTouching(body, belly.x, belly.y, belly.z, 0.7f) > 0;
+		landed = grounded;
+		// Ignition, as Outer Wilds: landed, thrust up does nothing for the first second it is held, then lifts.
+		boolean lit = ShipPhysics.ignite(s, c, piloted);
+		if (!piloted || grounded && (!c.up() || !lit)) {
+			// On the ground it goes nowhere until thrust up lifts it off; with nobody at the helm nothing pushes it.
+			// Box3D still lets it settle, slide off a slope and tip over.
 			c = ShipPhysics.Controls.NONE;
 		} else if (grounded) {
-			// Lifting off: straight up only, no sliding or turning while it still touches the ground.
+			// Lifting off: along its own up only, no sliding or turning while it stands on its belly.
 			c = ShipPhysics.Controls.LIFT;
 		}
 
@@ -172,7 +184,7 @@ public final class ShipBody implements AutoCloseable {
 			float maxSpin = ShipPhysics.maxSpin(power), follow = ShipPhysics.spinFollow(power);
 			spin.x += (Mth.clamp(c.turnYaw(), -maxSpin, maxSpin) - spin.x) * follow;
 			spin.y += (Mth.clamp(c.turnPitch(), -maxSpin, maxSpin) - spin.y) * follow;
-			spin.z += (Mth.clamp(c.turnRoll(), -maxSpin, maxSpin) - spin.z) * follow;
+			spin.z += (Mth.clamp(c.turnRoll(), -maxSpin, maxSpin) - spin.z) * follow + ShipPhysics.autoRoll(s);
 		}
 		if (spin.lengthSquared() < 1.0e-4f) {
 			spin.zero();

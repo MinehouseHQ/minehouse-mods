@@ -135,6 +135,8 @@ public final class MinehouseSpaceClient implements ClientModInitializer {
 			}
 			client.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK);
 			double[] st = ShipClient.pilotProbe();
+			// The real Shift too from 140, as a player holds it: once the ship stands, it gets them off (-Pdemo=park).
+			client.options.keyShift.setDown(st != null && n[0] >= 140);
 			if (st == null) {
 				return;
 			}
