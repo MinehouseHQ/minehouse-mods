@@ -9,8 +9,8 @@ import net.minecraft.client.input.MouseButtonInfo;
 /**
  * Development only (-Dminehouse.guide.demo=true, {@code ./gradlew runGuideDemoClient}, as an op on a
  * local server with MineHouse Bank and Guides, {@code ./gradlew runServer} in ../bank-mod): opens the
- * guide «Bank: payment terminal», whose caption and buttons come as a server window over the scene,
- * drags the mouse to look around, waits for the next step, closes it with Esc, saves
+ * guide «Bank: payment terminal», which comes as a server window with its scene drawn in it (node
+ * "stage"), turns the scene by dragging it, waits for the next step, closes it with Esc, saves
  * run-guide-demo/screenshots/guide-*.png and quits.
  */
 final class GuideDemo {
@@ -44,37 +44,37 @@ final class GuideDemo {
 				case 140 -> client.gui.toastManager().clear();
 				case 150 -> shot(client, "guide-1-panel.png");
 				case 155 -> drag(client, 60);
-				case 170 -> shot(client, "guide-2-looked-round.png");
-				case 175 -> drag(client, -60);
+				case 170 -> shot(client, "guide-2-turned.png");
 				case 420 -> shot(client, "guide-3-next-step.png");
-				case 430 -> {
+				case 640 -> shot(client, "guide-4-step.png");
+				case 860 -> shot(client, "guide-5-step.png");
+				case 870 -> {
 					if (client.gui.screen() instanceof UiScreen s) s.onClose();
 				}
-				case 450 -> shot(client, "guide-4-closed.png");
-				case 460 -> client.stop();
+				case 890 -> shot(client, "guide-6-closed.png");
+				case 900 -> client.stop();
 				default -> {
 				}
 			}
 		});
 	}
 
-	/** Holds the left button on empty space under the panel and drags sideways, as a player would. */
+	/** Holds the left button on the scene and drags sideways, as a player would. */
 	private static void drag(Minecraft client, int dx) {
 		if (!(client.gui.screen() instanceof UiScreen s)) {
 			pro.minehouse.menu.MinehouseMenu.LOG.info("Guide demo: no window to drag in ({})", client.gui.screen());
 			return;
 		}
-		double x = s.width / 2.0, y = s.height * 0.7;
+		double x = s.width / 2.0, y = s.height * 0.42;
 		MouseButtonInfo left = new MouseButtonInfo(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT, 0);
 		boolean took = s.mouseClicked(new MouseButtonEvent(x, y, left), false);
 		boolean moved = false;
 		for (int i = 0; i < 6; i++) {
 			x += dx / 6.0;
-			moved |= s.mouseDragged(new MouseButtonEvent(x, y, left), dx / 6.0, 0);
+			moved |= s.mouseDragged(new MouseButtonEvent(x, y, left), dx / 6.0, dx / 24.0);
 		}
 		pro.minehouse.menu.MinehouseMenu.LOG.info("Guide demo: click taken {}, drag taken {}", took, moved);
 		s.mouseReleased(new MouseButtonEvent(x, y, left));
-		pro.minehouse.menu.MinehouseMenu.LOG.info("Guide demo: dragged {}, yaw now {}", dx, client.player.getYRot());
 	}
 
 	private static void shot(Minecraft client, String name) {

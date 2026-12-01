@@ -124,7 +124,7 @@ public final class UiTree {
 		/** Takes the width of its column (else its own width). */
 		boolean fills() {
 			return switch (type) {
-				case "col", "card", "row", "tabs", "divider", "text", "model", "explainer", "input", "slider", "check", "timeline" -> true;
+				case "col", "card", "row", "tabs", "divider", "text", "model", "explainer", "stage", "input", "slider", "check", "timeline" -> true;
 				default -> false;
 			};
 		}
@@ -156,7 +156,7 @@ public final class UiTree {
 			case "model" -> 32;
 			case "input", "slider", "timeline" -> INPUT_W;
 			case "check" -> measure.width(n.str("text", ""), false) + ("switch".equals(n.str("style")) ? SWITCH_W + 8 : BOX + 5);
-			case "image", "space", "divider", "tabs", "explainer" -> 0;
+			case "image", "space", "divider", "tabs", "explainer", "stage" -> 0;
 			case "grid" -> gridWidth(n);
 			case "row" -> {
 				int w = 0;
@@ -215,6 +215,7 @@ public final class UiTree {
 			case "model" -> 32;
 			case "image" -> Math.max(0, n.fixedH);
 			case "explainer" -> 132;
+			case "stage" -> 180;
 			case "divider" -> 1;
 			case "space" -> 0;
 			case "tabs" -> {

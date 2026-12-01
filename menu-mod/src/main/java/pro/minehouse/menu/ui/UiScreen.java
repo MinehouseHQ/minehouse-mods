@@ -67,6 +67,10 @@ public final class UiScreen extends Screen implements Fitting {
 	private String focus;
 	/** Root "frame": "low" lowers the player in a fitting shot (the hanger rail is over them). */
 	private String frame;
+	/** Guide scenes (node "stage") by node id, kept across updates so their parts animate. */
+	private final Map<String, UiStage> stages = new HashMap<>();
+	/** The stage being turned by a drag (its node id), or null. */
+	private String turning;
 	/** Root "look": dragging over empty space turns the camera (a guide's scene in the world stays in view). */
 	private boolean look;
 	/** Where the hanger rail is scrolled to, in cards (eases toward the picked one). */
@@ -206,6 +210,7 @@ public final class UiScreen extends Screen implements Fitting {
 			}
 		}
 		readFields();
+		readStages();
 		wheel = "wheel".equals(scene) && json.has("wheel") && json.get("wheel").isJsonObject() ? new UiWheel(json.getAsJsonObject("wheel")) : null;
 		if (wheel != null && wheelGrow.length != wheel.slots.size()) wheelGrow = new float[wheel.slots.size()];
 		JsonObject preview = json.has("preview") && json.get("preview").isJsonObject() ? json.getAsJsonObject("preview") : null;
@@ -215,6 +220,32 @@ public final class UiScreen extends Screen implements Fitting {
 			}
 			if (preview.has("tint") && preview.get("tint").isJsonObject()) {
 				preview.getAsJsonObject("tint").entrySet().forEach(en -> tint.put(en.getKey(), en.getValue().getAsInt()));
+			}
+		}
+	}
+
+	/** Picks up the guide scenes: each update animates their parts from where they are drawn now. */
+	private void readStages() {
+		java.util.Set<String> seen = new java.util.HashSet<>();
+		for (JsonElement e : array(json, "panels")) {
+			if (e.isJsonObject() && e.getAsJsonObject().has("node") && e.getAsJsonObject().get("node").isJsonObject()) {
+				collectStages(e.getAsJsonObject().getAsJsonObject("node"), seen);
+			}
+		}
+		stages.keySet().retainAll(seen);
+		if (turning != null && !stages.containsKey(turning)) turning = null;
+	}
+
+	private void collectStages(JsonObject node, java.util.Set<String> seen) {
+		if ("stage".equals(UiTree.str(node, "t", "")) && UiTree.str(node, "id", null) != null) {
+			String sid = UiTree.str(node, "id", null);
+			seen.add(sid);
+			stages.computeIfAbsent(sid, k -> new UiStage()).update(node);
+		}
+		JsonElement c = node.get("children");
+		if (c != null && c.isJsonArray()) {
+			for (JsonElement e : c.getAsJsonArray()) {
+				if (e.isJsonObject()) collectStages(e.getAsJsonObject(), seen);
 			}
 		}
 	}
@@ -888,6 +919,7 @@ public final class UiScreen extends Screen implements Fitting {
 			}
 			case "model" -> model(g, n, hot, time);
 			case "explainer" -> explainer(g, n);
+			case "stage" -> stage(g, n);
 			case "swatch" -> swatch(g, n, hover);
 			case "divider" -> g.fill(n.x, n.y, n.x + n.w, n.y + 1, color(n, "color", Theme.BORDER));
 			case "image" -> {
@@ -1379,6 +1411,21 @@ public final class UiScreen extends Screen implements Fitting {
 	 * A hall event's looping 3D scene (MineHouse End): the stage, the darkness over it with the
 	 * glowing mobs on top, a countdown bar, and the step's caption under it.
 	 */
+	/** A guide's scene (node "stage"), drawn by {@link StageRenderer} on a dark card. */
+	private void stage(GuiGraphicsExtractor g, Node n) {
+		UiStage st = n.id == null ? null : stages.get(n.id);
+		int x0 = n.x, y0 = n.y, x1 = n.x + n.w, y1 = n.y + n.h;
+		card(g, x0, y0, x1, y1, 0xFF0C0C10, color(n, "border", Theme.BORDER));
+		if (st == null || st.width <= 0) return;
+		// The model's diagonal fills about three quarters of the shorter side.
+		float span = (float) Math.sqrt(st.width * st.width + st.depth * st.depth);
+		float scale = Math.min(n.w, n.h * 1.4F) * 0.78F / Math.max(1F, span);
+		float lift = (n.h * 0.18F) / scale;
+		var clip = g.scissorStack.peek();
+		g.guiRenderState.addPicturesInPictureState(new StageRenderer.State(st.frame(System.currentTimeMillis()), st.width, st.depth,
+				st.yaw, st.pitch, lift, x0 + 1, y0 + 1, x1 - 1, y1 - 1, scale, clip));
+	}
+
 	private void explainer(GuiGraphicsExtractor g, Node n) {
 		float t = (System.currentTimeMillis() - openedAt) / 1000f;
 		Explainer.Frame f;
@@ -2001,6 +2048,11 @@ public final class UiScreen extends Screen implements Fitting {
 			flip(check);
 			return true;
 		}
+		Node stageNode = find(mx, my, n -> n.type.equals("stage") && n.id != null && stages.containsKey(n.id));
+		if (stageNode != null) {
+			turning = stageNode.id;
+			return true;
+		}
 		Node hit = find(mx, my, n -> n.click() != null || n.dbl() != null);
 		if (hit != null) {
 			if (hit.click() != null) send(hit.click());
@@ -2052,6 +2104,14 @@ public final class UiScreen extends Screen implements Fitting {
 					dragScroll(grid, event.y());
 					return true;
 				}
+			}
+			return true;
+		}
+		if (turning != null) {
+			UiStage st = stages.get(turning);
+			if (st != null) {
+				st.yaw = Mth.wrapDegrees(st.yaw + (float) dx * 1.5F);
+				st.pitch = Mth.clamp(st.pitch + (float) dy * 1.2F, 5F, 85F);
 			}
 			return true;
 		}
@@ -2108,6 +2168,7 @@ public final class UiScreen extends Screen implements Fitting {
 			return true;
 		}
 		dragging = false;
+		turning = null;
 		scrollDrag = null;
 		selectingField = null;
 		if (ranging != null) {

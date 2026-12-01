@@ -131,6 +131,17 @@ public final class UiNet {
 		}
 	}
 
+	/** Registered only to tell the server this client draws node "stage", a guide's scene in the window (client 1.79.41+). */
+	public record StageFeature() implements CustomPacketPayload {
+		static final Type<StageFeature> TYPE = new Type<>(Identifier.fromNamespaceAndPath(NS, "stage"));
+		static final StreamCodec<FriendlyByteBuf, StageFeature> CODEC = StreamCodec.unit(new StageFeature());
+
+		@Override
+		public Type<StageFeature> type() {
+			return TYPE;
+		}
+	}
+
 	/** A window covered by another screen for a while ({@link UiScreen#stepAway}), or null. */
 	static UiScreen away;
 
@@ -159,10 +170,14 @@ public final class UiNet {
 		PayloadTypeRegistry.clientboundPlay().register(RailFeature.TYPE, RailFeature.CODEC);
 		ClientPlayNetworking.registerGlobalReceiver(RailFeature.TYPE, (payload, context) -> {
 		});
+		PayloadTypeRegistry.clientboundPlay().register(StageFeature.TYPE, StageFeature.CODEC);
+		ClientPlayNetworking.registerGlobalReceiver(StageFeature.TYPE, (payload, context) -> {
+		});
 		PayloadTypeRegistry.clientboundPlay().register(LookFeature.TYPE, LookFeature.CODEC);
 		ClientPlayNetworking.registerGlobalReceiver(LookFeature.TYPE, (payload, context) -> {
 		});
 		net.fabricmc.fabric.api.client.rendering.v1.PictureInPictureRendererRegistry.register(context -> new pro.minehouse.menu.explainer.ExplainerRenderer());
+		net.fabricmc.fabric.api.client.rendering.v1.PictureInPictureRendererRegistry.register(context -> new StageRenderer());
 		ClientPlayNetworking.registerGlobalReceiver(WindowPayload.TYPE, (payload, context) -> receive(context.client(), payload.json()));
 		ClientPlayNetworking.registerGlobalReceiver(ClosePayload.TYPE, (payload, context) -> {
 			if (context.client().gui.screen() instanceof UiScreen screen && screen.id().equals(payload.id())) screen.closeByServer();
