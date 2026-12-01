@@ -37,6 +37,7 @@ final class Microphone {
 	private final Sink sink;
 	private final Activation activation = new Activation();
 	private final AutoGain autoGain = new AutoGain();
+	private final NoiseSuppressor noise = new NoiseSuppressor();
 	private volatile boolean running = true;
 	private volatile boolean talking;
 	private volatile float levelDb = -100f;
@@ -129,6 +130,10 @@ final class Microphone {
 					}
 				}
 
+				if (settings.noiseSuppression) {
+					noise.process(frame);
+				}
+
 				float db = Activation.db(frame, frame.length);
 				levelDb = db;
 				boolean voiceOn = activation.update(db, settings.thresholdDb);
@@ -155,6 +160,7 @@ final class Microphone {
 			failure = "ошибка микрофона: " + e;
 			MinehouseMenu.LOG.warn("Voice: microphone failed", e);
 		} finally {
+			noise.close();
 			talking = false;
 			MemoryUtil.memFree(buffer);
 			if (device != 0) {

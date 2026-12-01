@@ -177,4 +177,37 @@ class VoiceChatTest {
 		short[] out = new short[960];
 		assertEquals(960, new OpusDecoder(48000, 1).decode(frame, 0, frame.length, out, 0, 960, false));
 	}
+
+	@Test
+	void noiseSuppressorQuietsHiss() {
+		java.util.Random r = new java.util.Random(1);
+		NoiseSuppressor ns = new NoiseSuppressor();
+		double before = 0, after = 0;
+		for (int k = 0; k < 100; k++) {
+			short[] f = new short[VoiceWire.FRAME_SAMPLES];
+			for (int i = 0; i < f.length; i++) {
+				f[i] = (short) (r.nextGaussian() * 1500);
+			}
+			double b0 = 0;
+			for (short v : f) {
+				b0 += v * v;
+			}
+			ns.process(f);
+			if (k >= 50) {
+				before += b0;
+				for (short v : f) {
+					after += v * v;
+				}
+			}
+		}
+		ns.close();
+		assertTrue(after < before / 4, "hiss energy " + before + " -> " + after);
+	}
+
+	@Test
+	void openAlPrefixIsDropped() {
+		assertEquals("Voicemeeter Input (VB-Audio Voicemeeter VAIO)",
+				VoiceScreen.deviceName("OpenAL Soft on Voicemeeter Input (VB-Audio Voicemeeter VAIO)"));
+		assertEquals("по умолчанию", VoiceScreen.deviceName(""));
+	}
 }

@@ -58,6 +58,8 @@ public final class VoiceSettings {
 	public volatile boolean deafened;
 	/** By player UUID, 0..2. */
 	public Map<String, Float> playerVolume = new HashMap<>();
+	/** RNNoise on the microphone (fans, keyboard, street); on unless turned off in the settings. */
+	public boolean noiseSuppression = true;
 	/** Evens out the mic level (AutoGain); on unless turned off in the settings. */
 	public boolean autoGain = true;
 	/** The voice icon's corner of the screen. */

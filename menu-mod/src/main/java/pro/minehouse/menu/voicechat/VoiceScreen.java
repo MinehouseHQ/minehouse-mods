@@ -9,6 +9,7 @@ import java.util.function.DoubleFunction;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -53,30 +54,37 @@ final class VoiceScreen extends Screen {
 				v -> "Голоса: " + Math.round(v * 200) + "%", v -> s.volume = (float) (v * 2)));
 		y += 24;
 
-		addRenderableWidget(Button.builder(deviceLabel("Микрофон", s.inputDevice), b -> {
+		device(addRenderableWidget(Button.builder(deviceLabel("Микрофон", s.inputDevice), b -> {
 			s.inputDevice = next(Microphone.devices(), s.inputDevice);
 			s.save();
-			b.setMessage(deviceLabel("Микрофон", s.inputDevice));
+			device(b, "Микрофон", s.inputDevice);
 			VoiceClient.restartAudio();
-		}).bounds(left, y, w, 20).build());
+		}).bounds(left, y, w, 20).build()), "Микрофон", s.inputDevice);
 		y += 24;
-		addRenderableWidget(Button.builder(deviceLabel("Вывод", s.outputDevice), b -> {
+		device(addRenderableWidget(Button.builder(deviceLabel("Вывод", s.outputDevice), b -> {
 			s.outputDevice = next(VoiceOutput.devices(), s.outputDevice);
 			s.save();
-			b.setMessage(deviceLabel("Вывод", s.outputDevice));
+			device(b, "Вывод", s.outputDevice);
 			VoiceClient.restartAudio();
-		}).bounds(left, y, w, 20).build());
+		}).bounds(left, y, w, 20).build()), "Вывод", s.outputDevice);
 		y += 24;
+		addRenderableWidget(Button.builder(noiseLabel(s), b -> {
+			s.noiseSuppression = !s.noiseSuppression;
+			s.save();
+			b.setMessage(noiseLabel(s));
+		}).tooltip(Tooltip.create(Component.literal("Убирает из микрофона шум: вентилятор, клавиатуру, улицу")))
+				.bounds(left, y, half, 20).build());
 		addRenderableWidget(Button.builder(agcLabel(s), b -> {
 			s.autoGain = !s.autoGain;
 			s.save();
 			b.setMessage(agcLabel(s));
-		}).bounds(left, y, half, 20).build());
+		}).bounds(left + half + 4, y, half, 20).build());
+		y += 24;
 		addRenderableWidget(Button.builder(cornerLabel(s), b -> {
 			s.hudCorner = (s.hudCorner == null ? VoiceSettings.Corner.BOTTOM_RIGHT : s.hudCorner).next();
 			s.save();
 			b.setMessage(cornerLabel(s));
-		}).bounds(left + half + 4, y, half, 20).build());
+		}).bounds(left, y, half, 20).build());
 		y += 24;
 		addRenderableWidget(Button.builder(deafLabel(s), b -> {
 			s.deafened = !s.deafened;
@@ -155,12 +163,26 @@ final class VoiceScreen extends Screen {
 		return Component.literal(s.deafened ? "§cНе слышу других (включить)" : "Слышу других (выключить звук голосов)");
 	}
 
+	/** "OpenAL Soft on Speakers (Realtek…)" → "Speakers (Realtek…)": OpenAL's own prefix says nothing. */
+	static String deviceName(String device) {
+		if (device == null || device.isEmpty()) {
+			return "по умолчанию";
+		}
+		return device.startsWith("OpenAL Soft on ") ? device.substring("OpenAL Soft on ".length()) : device;
+	}
+
 	private static Component deviceLabel(String what, String device) {
-		String name = device == null || device.isEmpty() ? "по умолчанию" : device;
+		String name = deviceName(device);
 		if (name.length() > 40) {
 			name = name.substring(0, 39) + "…";
 		}
 		return Component.literal(what + ": " + name);
+	}
+
+	/** The label, and the whole name on hover when it doesn't fit. */
+	private static void device(Button b, String what, String device) {
+		b.setMessage(deviceLabel(what, device));
+		b.setTooltip(Tooltip.create(Component.literal(deviceName(device))));
 	}
 
 	/** The next device in the list after {@code current}; "" (system default) goes first. */
@@ -185,6 +207,10 @@ final class VoiceScreen extends Screen {
 				set.accept(value);
 			}
 		};
+	}
+
+	private static Component noiseLabel(VoiceSettings s) {
+		return Component.literal("Шумодав: " + (s.noiseSuppression ? "вкл" : "выкл"));
 	}
 
 	private static Component agcLabel(VoiceSettings s) {

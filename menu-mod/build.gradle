@@ -4,6 +4,13 @@ plugins {
 
 repositories {
 	mavenCentral()
+	// RNNoise4J (Simple Voice Chat's noise suppression): RNNoise (BSD-3-Clause) with natives inside.
+	maven {
+		url = "https://maven.maxhenkel.de/repository/public"
+		content {
+			includeGroup "de.maxhenkel.rnnoise4j"
+		}
+	}
 }
 
 // Google's mirror of Maven Central goes first, ahead of the Central that Loom adds itself
@@ -108,6 +115,10 @@ dependencies {
 	// Pure-Java Opus (BSD-3-Clause) for the MineHouse voice chat, bundled: no native libraries.
 	implementation "io.github.jaredmdobson:concentus:1.0.2"
 	include "io.github.jaredmdobson:concentus:1.0.2"
+	// Noise suppression for the microphone (RNNoise, natives for Windows, macOS, Linux inside).
+	// native-utils is already inside its jar (de.maxhenkel.rnnoise4j.LibraryLoader).
+	implementation("de.maxhenkel.rnnoise4j:rnnoise4j:2.1.3") { transitive = false }
+	include("de.maxhenkel.rnnoise4j:rnnoise4j:2.1.3") { transitive = false }
 
 	testImplementation platform("org.junit:junit-bom:5.13.4")
 	testImplementation "org.junit.jupiter:junit-jupiter"
