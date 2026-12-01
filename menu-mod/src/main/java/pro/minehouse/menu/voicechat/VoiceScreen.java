@@ -31,6 +31,7 @@ final class VoiceScreen extends Screen {
 
 		addRenderableWidget(Button.builder(modeLabel(s), b -> {
 			s.mode = s.mode == VoiceSettings.Mode.VOICE ? VoiceSettings.Mode.PUSH_TO_TALK : VoiceSettings.Mode.VOICE;
+			s.modeChosen = true;
 			s.save();
 			b.setMessage(modeLabel(s));
 		}).bounds(left, y, half, 20).build());
@@ -70,7 +71,12 @@ final class VoiceScreen extends Screen {
 			s.autoGain = !s.autoGain;
 			s.save();
 			b.setMessage(agcLabel(s));
-		}).bounds(left, y, w, 20).build());
+		}).bounds(left, y, half, 20).build());
+		addRenderableWidget(Button.builder(cornerLabel(s), b -> {
+			s.hudCorner = (s.hudCorner == null ? VoiceSettings.Corner.BOTTOM_RIGHT : s.hudCorner).next();
+			s.save();
+			b.setMessage(cornerLabel(s));
+		}).bounds(left + half + 4, y, half, 20).build());
 		y += 24;
 		addRenderableWidget(Button.builder(deafLabel(s), b -> {
 			s.deafened = !s.deafened;
@@ -177,6 +183,10 @@ final class VoiceScreen extends Screen {
 	}
 
 	private static Component agcLabel(VoiceSettings s) {
-		return Component.literal("Выравнивать громкость микрофона: " + (s.autoGain ? "да" : "нет"));
+		return Component.literal("Автоусиление: " + (s.autoGain ? "вкл" : "выкл"));
+	}
+
+	private static Component cornerLabel(VoiceSettings s) {
+		return Component.literal("Иконка: " + (s.hudCorner == null ? VoiceSettings.Corner.BOTTOM_RIGHT : s.hudCorner).label);
 	}
 }

@@ -263,6 +263,11 @@ public final class IntroScreen extends Screen {
 		return true;
 	}
 
+	/** Whether any frame of the video got on screen (it played, even if skipped right away). */
+	public boolean shown() {
+		return this.hasFrame;
+	}
+
 	/** Whether the video was really on screen (two seconds of frames, or to the end), not just opened. */
 	public boolean watched() {
 		return this.reachedEnd || this.shownFrames >= 2 * this.meta.fps();

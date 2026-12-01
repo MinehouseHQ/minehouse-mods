@@ -29,6 +29,10 @@ import pro.minehouse.menu.ui.UiScreen;
  * <p>A client from 30.11 on: {@code minehouse-ui:video_seen} {@code {"id","version"}} back to the server once
  * the video was really on screen, so a trailer that failed to load or was closed while loading is
  * shown again next time. Listening on {@code minehouse-ui:video_acks} tells the server we send it.
+ *
+ * <p>Since 01.12 a video counts as seen once any frame of it was on screen (skipping it with Esc
+ * counts too), and it is also remembered on this computer ({@link VideoSeen}): {@code "auto":true}
+ * (the server offering it on its own) never replays a version seen here.
  */
 public final class VideoNet {
 	public record VideoPayload(String json) implements CustomPacketPayload {
@@ -74,7 +78,9 @@ public final class VideoNet {
 		ClientPlayNetworking.registerGlobalReceiver(AcksPayload.TYPE, (payload, context) -> { });
 	}
 
-	static void watched(String id, String version) {
+	/** The video was on screen: remembered here, and the server is told. */
+	static void seen(String id, String version) {
+		VideoSeen.put(id, version);
 		if (!ClientPlayNetworking.canSend(SeenPayload.TYPE)) return;
 		JsonObject o = new JsonObject();
 		o.addProperty("id", id);
@@ -86,11 +92,13 @@ public final class VideoNet {
 		String id;
 		String url;
 		boolean play;
+		boolean auto;
 		try {
 			JsonObject json = JsonParser.parseString(raw).getAsJsonObject();
 			id = json.get("id").getAsString();
 			url = json.get("url").getAsString();
 			play = json.has("play") && json.get("play").getAsBoolean();
+			auto = json.has("auto") && json.get("auto").getAsBoolean();
 		} catch (RuntimeException e) {
 			MinehouseMenu.LOG.warn("Bad video message from the server: {}", raw);
 			return;
@@ -99,11 +107,15 @@ public final class VideoNet {
 		if (job == null || !play) {
 			return;
 		}
-		play(mc, job);
+		play(mc, job, auto);
 	}
 
 	/** Shows the video now (downloading it first if needed), then puts back what was on screen. */
-	static void play(Minecraft mc, VideoCache.Job job) {
+	static void play(Minecraft mc, VideoCache.Job job, boolean auto) {
+		if (auto && job.state == VideoCache.State.READY && VideoSeen.has(job.id, job.meta.version())) {
+			seen(job.id, job.meta.version()); // already seen on this computer: only remind the server
+			return;
+		}
 		Screen current = mc.gui.screen();
 		if (current instanceof VideoScreen || current instanceof pro.minehouse.menu.intro.IntroScreen) {
 			return; // already playing something
@@ -112,7 +124,7 @@ public final class VideoNet {
 		if (back instanceof UiScreen window) {
 			window.stepAway();
 		}
-		mc.gui.setScreen(new VideoScreen(job, () -> goBack(mc, back)));
+		mc.gui.setScreen(new VideoScreen(job, auto, () -> goBack(mc, back)));
 	}
 
 	private static void goBack(Minecraft mc, Screen back) {

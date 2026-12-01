@@ -74,6 +74,7 @@ public final class VoiceClient {
 		talkKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.minehouse.voice_talk", InputConstants.KEY_LALT, CATEGORY));
 
 		ClientTickEvents.END_CLIENT_TICK.register(VoiceClient::tick);
+		VoiceHeads.init();
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(MinehouseMenu.MOD_ID, "voice_chat"), VoiceHud::extract);
 	}
 
@@ -130,7 +131,8 @@ public final class VoiceClient {
 				Minecraft mc = Minecraft.getInstance();
 				if (mc.player != null) {
 					mc.player.sendSystemMessage(Component.literal("§aГолосовой чат MineHouse включён.§7 Тебя слышат игроки рядом. "
-							+ "Настройки: " + settingsKey.getTranslatedKeyMessage().getString()
+							+ "Говорить: зажми " + talkKey.getTranslatedKeyMessage().getString()
+							+ ". Настройки: " + settingsKey.getTranslatedKeyMessage().getString()
 							+ ", выключить микрофон: " + muteKey.getTranslatedKeyMessage().getString()));
 				}
 			}

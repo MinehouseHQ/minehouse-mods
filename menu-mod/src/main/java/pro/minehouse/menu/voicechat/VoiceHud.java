@@ -48,20 +48,20 @@ final class VoiceHud {
 			icon = SPEAKING;
 		}
 
-		// Timur 01.12: the old one was too small to notice. 32 px on a dark plate, left of the hotbar
-		// and the offhand slot (the chat sits higher, at the left edge).
-		int size = 32;
-		int x = g.guiWidth() / 2 - 91 - 29 - size - 8;
-		int y = g.guiHeight() - size - 4;
+		// Timur 01.12: just the icon on a transparent background, 16 px, in a corner of the screen
+		// (bottom right unless moved in the voice settings, V). Text, if any, goes towards the middle.
+		int size = 16;
+		int margin = 4;
+		VoiceSettings.Corner corner = s.hudCorner == null ? VoiceSettings.Corner.BOTTOM_RIGHT : s.hudCorner;
+		int x = corner.right() ? g.guiWidth() - size - margin : margin;
+		int y = corner.bottom() ? g.guiHeight() - size - margin : margin;
 		if (icon != null) {
-			int border = icon == SPEAKING ? 0xFF22C55E : 0xFFEF4444;
-			g.fill(x - 3, y - 3, x + size + 3, y + size + 3, border);
-			g.fill(x - 2, y - 2, x + size + 2, y + size + 2, 0xD0101014);
 			g.blit(RenderPipelines.GUI_TEXTURED, icon, x, y, 0f, 0f, size, size, 32, 32, 32, 32, 0xFFFFFFFF);
 		}
 		if (text != null) {
-			int right = icon != null ? x - 8 : x + size;
-			g.text(mc.font, text, right - mc.font.width(text), y + size / 2 - 4, 0xFFFFFFFF, true);
+			int w = mc.font.width(text);
+			int tx = corner.right() ? (icon != null ? x - 4 : x + size) - w : (icon != null ? x + size + 4 : x);
+			g.text(mc.font, text, tx, y + size / 2 - 4, 0xFFFFFFFF, true);
 		}
 
 		List<String> talking = new ArrayList<>();

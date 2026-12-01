@@ -18,7 +18,33 @@ public final class VoiceSettings {
 		VOICE, PUSH_TO_TALK
 	}
 
-	public volatile Mode mode = Mode.VOICE;
+	/** Where the voice icon sits on screen. */
+	public enum Corner {
+		BOTTOM_RIGHT("справа внизу"), BOTTOM_LEFT("слева внизу"), TOP_RIGHT("справа вверху"), TOP_LEFT("слева вверху");
+
+		public final String label;
+
+		Corner(String label) {
+			this.label = label;
+		}
+
+		boolean right() {
+			return this == BOTTOM_RIGHT || this == TOP_RIGHT;
+		}
+
+		boolean bottom() {
+			return this == BOTTOM_RIGHT || this == BOTTOM_LEFT;
+		}
+
+		Corner next() {
+			return values()[(ordinal() + 1) % values().length];
+		}
+	}
+
+	/** Timur 01.12: push-to-talk (Left Alt) unless the player picks voice activation. */
+	public volatile Mode mode = Mode.PUSH_TO_TALK;
+	/** The player switched the mode themselves; until then it follows our default. */
+	public volatile boolean modeChosen;
 	/** Voice activation threshold, dBFS. */
 	public volatile float thresholdDb = -42f;
 	/** 1 = as captured. */
@@ -34,6 +60,8 @@ public final class VoiceSettings {
 	public Map<String, Float> playerVolume = new HashMap<>();
 	/** Evens out the mic level (AutoGain); on unless turned off in the settings. */
 	public boolean autoGain = true;
+	/** The voice icon's corner of the screen. */
+	public Corner hudCorner = Corner.BOTTOM_RIGHT;
 	public volatile boolean hintShown;
 
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -57,8 +85,8 @@ public final class VoiceSettings {
 			if (current.playerVolume == null) {
 				current.playerVolume = new HashMap<>();
 			}
-			if (current.mode == null) {
-				current.mode = Mode.VOICE;
+			if (current.mode == null || !current.modeChosen) {
+				current.mode = Mode.PUSH_TO_TALK; // files from before 01.12 had voice activation as the default
 			}
 		}
 		return current;

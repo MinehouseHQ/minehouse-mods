@@ -17,12 +17,15 @@ import pro.minehouse.menu.intro.IntroScreen;
  */
 final class VideoScreen extends Screen {
 	private final VideoCache.Job job;
+	/** Offered by the server on its own (not the «Трейлер» button): skipped if already seen here. */
+	private final boolean auto;
 	private final Runnable back;
 	private boolean done;
 
-	VideoScreen(VideoCache.Job job, Runnable back) {
+	VideoScreen(VideoCache.Job job, boolean auto, Runnable back) {
 		super(Component.literal("MineHouse"));
 		this.job = job;
+		this.auto = auto;
 		this.back = back;
 	}
 
@@ -34,10 +37,16 @@ final class VideoScreen extends Screen {
 		switch (this.job.state) {
 			case READY -> {
 				this.done = true;
-				IntroScreen[] player = new IntroScreen[1];
 				Intro.Meta meta = this.job.meta;
+				if (this.auto && VideoSeen.has(this.job.id, meta.version())) {
+					VideoNet.seen(this.job.id, meta.version()); // the server forgot: remind it, don't replay
+					this.back.run();
+					return;
+				}
+				IntroScreen[] player = new IntroScreen[1];
 				player[0] = new IntroScreen(() -> {
-					if (player[0].watched()) VideoNet.watched(this.job.id, meta.version());
+					// Once it was on screen it counts, even skipped: Esc while it still loads does not.
+					if (player[0].shown()) VideoNet.seen(this.job.id, meta.version());
 					this.back.run();
 				}, meta, this.job.dir, true, true);
 				this.minecraft.gui.setScreen(player[0]);

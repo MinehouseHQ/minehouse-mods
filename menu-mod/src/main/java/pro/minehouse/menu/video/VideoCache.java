@@ -41,6 +41,7 @@ final class VideoCache {
 		volatile long done;
 		volatile long total;
 		volatile Intro.Meta meta;
+		final long created = System.nanoTime();
 
 		Job(String id, String base, Path dir) {
 			this.id = id;
@@ -78,7 +79,10 @@ final class VideoCache {
 		}
 		String base = url.endsWith("/") ? url : url + "/";
 		Job job = JOBS.get(id);
-		if (job != null && job.base.equals(base) && job.state != State.FAILED) {
+		// A ready job is asked again after a while: the site may have a new version by now, and playing (and
+		// reporting) the old one would make the server offer the new one again and again.
+		boolean stale = job != null && job.state == State.READY && System.nanoTime() - job.created > 10L * 60 * 1_000_000_000L;
+		if (job != null && job.base.equals(base) && job.state != State.FAILED && !stale) {
 			return job;
 		}
 		Job next = new Job(id, base, FabricLoader.getInstance().getConfigDir().resolve("minehouse-videos").resolve(id));
