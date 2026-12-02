@@ -48,6 +48,8 @@ final class UiStage {
 	int width;
 	int depth;
 	float yaw = YAW;
+	/** When the stage was last turned by itself (node flag "spin"), 0 while it is not spinning. */
+	long spinAt;
 	float pitch = PITCH;
 	final Map<String, Part> parts = new LinkedHashMap<>();
 

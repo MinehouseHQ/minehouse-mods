@@ -1428,6 +1428,14 @@ public final class UiScreen extends Screen implements Fitting {
 		int x0 = n.x, y0 = n.y, x1 = n.x + n.w, y1 = n.y + n.h;
 		card(g, x0, y0, x1, y1, 0xFF0C0C10, color(n, "border", Theme.BORDER));
 		if (st == null || st.width <= 0) return;
+		// "spin": the stage turns by itself, slowly, until the player takes hold of it (then it stays where they put it).
+		if (n.flag("spin") && !n.id.equals(turning)) {
+			long now = System.currentTimeMillis();
+			if (st.spinAt != 0) st.yaw = Mth.wrapDegrees(st.yaw + (now - st.spinAt) * 0.03F);
+			st.spinAt = now;
+		} else {
+			st.spinAt = 0;
+		}
 		// The model's diagonal fills about three quarters of the shorter side.
 		float span = (float) Math.sqrt(st.width * st.width + st.depth * st.depth);
 		float scale = Math.min(n.w, n.h * 1.4F) * 0.78F / Math.max(1F, span);

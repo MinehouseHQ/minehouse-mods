@@ -438,3 +438,5 @@ xvfb-run ./gradlew runSelftestClient -Pselftest=rift -PselftestDir=run-selftest-
 Поменял мод: версию не трогай. После мёржа в `main` minehouse-server CI
 (`.github/workflows/mod-jars.yml`) сам поднимет её, соберёт jar и закоммитит его в minehouse-landing
 `modpack/minehouse-client.jar`, сайт раздаст его в сборке и автообновлении.
+
+- Узел `stage` окон ждёт флаг `spin`: сцена медленно крутится сама, пока игрок не взял её мышью (Brewery: книга рецептов).
