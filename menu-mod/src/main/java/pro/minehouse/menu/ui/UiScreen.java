@@ -1490,10 +1490,12 @@ public final class UiScreen extends Screen implements Fitting {
 		ItemStackRenderState state = modelState(n);
 		if (state == null) return;
 		String spin = n.str("spin", "hover");
+		// "yaw": the turn at rest, degrees (35 = the wearer's front, three-quarter; things on the back send 215).
+		int rest = n.num("yaw", 35);
 		float yaw = switch (spin) {
-			case "always" -> time * 4;
-			case "none" -> 35;
-			default -> hot ? time * 4 : 35;
+			case "always" -> time * 4 + rest - 35;
+			case "none" -> rest;
+			default -> hot ? time * 4 + rest - 35 : rest;
 		};
 		float scale = n.num("scale", (int) (Math.min(n.w, n.h) * 0.875f));
 		g.guiRenderState.addPicturesInPictureState(new WardrobePreview.State(null, 0, state, yaw,
