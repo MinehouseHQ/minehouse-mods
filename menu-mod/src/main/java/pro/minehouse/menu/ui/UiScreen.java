@@ -797,7 +797,14 @@ public final class UiScreen extends Screen implements Fitting {
 		drawHints(g);
 		drawSuggest(g, mouseX, mouseY);
 		Node tip = suggestBox != null ? null : find(mouseX, mouseY, n -> tooltip(n) != null);
-		if (tip != null) g.setTooltipForNextFrame(font, Component.literal(tooltip(tip)), mouseX, mouseY);
+		if (tip != null) {
+			// lines break at \n: one literal with a newline shows as a square glyph
+			java.util.List<Component> lines = new java.util.ArrayList<>();
+			for (String line : tooltip(tip).split("\n")) {
+				lines.add(Component.literal(line));
+			}
+			g.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
+		}
 	}
 
 	/** The list under the focused field: matches of what is typed, the picked one lit. */

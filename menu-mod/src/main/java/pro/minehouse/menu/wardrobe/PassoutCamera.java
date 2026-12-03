@@ -23,8 +23,6 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class PassoutCamera {
 	private static final float BLEND = 8;
-	/** How far behind and above the body the camera hangs. */
-	private static final double BACK = 1.5, UP = 2.4;
 	/** Ticks without word from the server after which the shot ends. */
 	private static final long SILENCE = 80;
 
@@ -55,10 +53,27 @@ public final class PassoutCamera {
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> reset());
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			ticks++;
+			if (on) {
+				noLeaveButton(client);
+			}
 			if (on && ticks - heard > SILENCE) {
 				receive(false);
 			}
 		});
+	}
+
+	/** The sleeper's screen has a "leave bed" button: while you are passed out it is taken away (the server holds you down anyway). */
+	private static void noLeaveButton(Minecraft mc) {
+		var screen = mc.gui.screen();
+		if (screen == null || !screen.getClass().getSimpleName().equals("InBedChatScreen")) {
+			return;
+		}
+		for (var child : screen.children()) {
+			if (child instanceof net.minecraft.client.gui.components.Button button) {
+				button.visible = false;
+				button.active = false;
+			}
+		}
 	}
 
 	private static void reset() {
@@ -99,7 +114,11 @@ public final class PassoutCamera {
 		return on || offAt > 0;
 	}
 
-	/** Your own shot: above and behind your body, looking down at it. */
+	/** One lap round the body takes this long, seconds: slow, so it is a calm view of yourself lying there. */
+	private static final double LAP = 16;
+	private static final double RADIUS = 2.3, HEIGHT = 1.5;
+
+	/** Your own shot: a camera that slowly circles your body while you lie, looking down at it. */
 	public static Shot shot(Entity entity, Level level, float partialTicks) {
 		Minecraft mc = Minecraft.getInstance();
 		if (entity == null || entity != mc.player || level == null || !out()) {
@@ -111,10 +130,11 @@ public final class PassoutCamera {
 		}
 		Vec3 eye = entity.getEyePosition(partialTicks);
 		Vec3 body = entity.position().add(0, 0.35, 0);
-		// Behind the player, along the way they face, and above.
-		double yaw = Math.toRadians(entity.getYRot());
-		Vec3 front = new Vec3(-Math.sin(yaw), 0, Math.cos(yaw));
-		Vec3 wanted = body.subtract(front.scale(BACK)).add(0, UP, 0);
+		// Starts behind the player and goes round; a little rise and fall so it floats.
+		double seconds = (System.nanoTime() - since) / 1e9;
+		double angle = Math.toRadians(entity.getYRot()) + Math.PI + seconds * (2 * Math.PI / LAP);
+		double up = HEIGHT + 0.25 * Math.sin(seconds * 2 * Math.PI / 7);
+		Vec3 wanted = body.add(-Math.sin(angle) * RADIUS, up, Math.cos(angle) * RADIUS);
 		HitResult hit = level.clip(new ClipContext(body, wanted, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, entity));
 		Vec3 far = wanted;
 		if (hit.getType() != HitResult.Type.MISS) {
