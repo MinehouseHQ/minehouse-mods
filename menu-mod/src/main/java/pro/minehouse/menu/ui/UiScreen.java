@@ -89,6 +89,13 @@ public final class UiScreen extends Screen implements Fitting {
 	private final Map<String, ItemStackRenderState> models = new HashMap<>();
 	private final Map<String, ItemStack> items = new HashMap<>();
 	private final Map<Node, Integer> grids = new IdentityHashMap<>();
+	/**
+	 * A panel taller than the screen scrolls with the wheel: its node stays as high as the screen allows and the content
+	 * moves up. Per root node: the most it can scroll, and where it is now.
+	 */
+	private final Map<Node, double[]> scrollRoots = new IdentityHashMap<>();
+	/** Where each tall panel is scrolled to (by its index), and how tall its content was then: another height is another page, back to the top. */
+	private final Map<Integer, double[]> panelScroll = new HashMap<>();
 	/** Text fields by node id: what was typed survives updates until the server sends another value. */
 	private final Map<String, UiField> fields = new HashMap<>();
 	/** Sliders by node id, kept the same way. */
@@ -467,10 +474,15 @@ public final class UiScreen extends Screen implements Fitting {
 		}, tall);
 	}
 
+	/** Whether the layout being placed is the tall one (the compact one is tried when it does not fit). */
+	private boolean placingTall = true;
+
 	private UiTree layout(float partial) {
 		UiTree tree = tree(true);
+		placingTall = true;
 		if (!place(tree, partial)) {
 			tree = tree(false);
+			placingTall = false;
 			place(tree, partial);
 		}
 		return tree;
@@ -504,6 +516,7 @@ public final class UiScreen extends Screen implements Fitting {
 				markerXY[i * 2 + 1] = p[1];
 			}
 		}
+		scrollRoots.clear();
 		boolean fits = true;
 		int bottom = hints.isEmpty() ? EDGE : 40;
 		int stackLeft = EDGE;
@@ -585,6 +598,24 @@ public final class UiScreen extends Screen implements Fitting {
 				}
 			}
 			UiTree.shift(p.node(), x, y);
+			int avail = height - bottom - EDGE;
+			if (h > avail && avail >= 80) {
+				Node root = p.node();
+				int index = panels.indexOf(p);
+				double[] saved = panelScroll.get(index);
+				int slot = placingTall ? 1 : 2;
+				// A different height is a different page of the window: start at the top again.
+				double at = saved != null && saved[slot] == h ? saved[0] : 0;
+				double max = h - avail;
+				at = Mth.clamp(at, 0, max);
+				if (saved == null) saved = new double[] {0, -1, -1};
+				saved[slot] = h;
+				if (saved[0] != at && saved[slot] == h) saved[0] = at;
+				panelScroll.put(index, saved);
+				root.h = avail;
+				for (Node c : root.children) UiTree.shift(c, 0, -(int) at);
+				scrollRoots.put(root, new double[] {max, at, index});
+			}
 		}
 		// Grids: scroll (clamped) and remember which nodes they are.
 		grids.clear();
@@ -792,7 +823,18 @@ public final class UiScreen extends Screen implements Fitting {
 				continue;
 			}
 			card(g, n.x, n.y, n.x + n.w, n.y + n.h, color(n, "bg", Theme.CARD), color(n, "border", Theme.BORDER));
+			double[] sc = scrollRoots.get(n);
+			if (sc != null) g.enableScissor(n.x + 1, n.y + 1, n.x + n.w - 1, n.y + n.h - 1);
 			draw(g, n, mouseX, mouseY, time, false, null);
+			if (sc != null) {
+				g.disableScissor();
+				// A thin bar on the right edge: how far down the window is read.
+				int trackH = n.h - 8;
+				int thumb = Math.max(14, (int) (trackH * (double) n.h / (n.h + sc[0])));
+				int ty = n.y + 4 + (int) ((trackH - thumb) * (sc[1] / sc[0]));
+				g.fill(n.x + n.w - 4, n.y + 4, n.x + n.w - 2, n.y + 4 + trackH, 0x40FFFFFF);
+				g.fill(n.x + n.w - 4, ty, n.x + n.w - 2, ty + thumb, 0xB0FFFFFF);
+			}
 		}
 		drawHints(g);
 		drawSuggest(g, mouseX, mouseY);
@@ -1984,7 +2026,7 @@ public final class UiScreen extends Screen implements Fitting {
 		if (!n.over(mx, my)) return null;
 		for (int i = n.children.size() - 1; i >= 0; i--) {
 			Node c = n.children.get(i);
-			if (n.type.equals("grid") && (c.y + c.h <= n.y || c.y >= n.y + n.h)) continue;
+			if ((n.type.equals("grid") || scrollRoots.containsKey(n)) && (c.y + c.h <= n.y || c.y >= n.y + n.h)) continue;
 			Node hit = find(c, mx, my, test);
 			if (hit != null) return hit;
 		}
@@ -2273,6 +2315,16 @@ public final class UiScreen extends Screen implements Fitting {
 			Node grid = e.getKey();
 			if (grid.over(x, y) && grid.maxScroll > 0) {
 				scrolls.put(key(grid), Mth.clamp(e.getValue() - scrollY * 20, 0, grid.maxScroll));
+				return true;
+			}
+		}
+		for (Map.Entry<Node, double[]> e : scrollRoots.entrySet()) {
+			Node root = e.getKey();
+			if (root.over(x, y) && scrollY != 0) {
+				double[] sc = e.getValue();
+				double at = Mth.clamp(sc[1] - scrollY * 20, 0, sc[0]);
+				double[] saved = panelScroll.get((int) sc[2]);
+				if (saved != null) saved[0] = at;
 				return true;
 			}
 		}

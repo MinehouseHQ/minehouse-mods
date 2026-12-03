@@ -17,7 +17,7 @@ import net.minecraft.world.phys.Vec3;
 
 /**
  * Passing out from drink (brewery-mod {@code Passout}): the server says that you lie, and the camera leaves your head and
- * hangs above and behind, looking down at you on the ground, like over the shoulder when stroking a pet. You see yourself
+ * stands beside you and above, looking down at you on the ground (third person, like stroking a pet but with the lying body in full view). You see yourself
  * lying and cannot get up before the server lets you. The server repeats "on" now and then and says "off" when you rise;
  * if it falls silent the shot ends by itself.
  */
@@ -62,16 +62,25 @@ public final class PassoutCamera {
 		});
 	}
 
-	/** The sleeper's screen has a "leave bed" button: while you are passed out it is taken away (the server holds you down anyway). */
+	/**
+	 * The sleeper's screen has a "leave bed" button: while you are passed out it is taken away (the server holds you down
+	 * anyway). Found by its text (the translation key), and every button of the bed screen goes too, so it does not matter what
+	 * the screen is called in this version of the game.
+	 */
 	private static void noLeaveButton(Minecraft mc) {
 		var screen = mc.gui.screen();
-		if (screen == null || !screen.getClass().getSimpleName().equals("InBedChatScreen")) {
+		if (screen == null) {
 			return;
 		}
+		boolean bed = screen.getClass().getSimpleName().contains("InBed");
 		for (var child : screen.children()) {
 			if (child instanceof net.minecraft.client.gui.components.Button button) {
-				button.visible = false;
-				button.active = false;
+				boolean leave = button.getMessage().getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t
+						&& t.getKey().equals("multiplayer.stopSleeping");
+				if (bed || leave) {
+					button.visible = false;
+					button.active = false;
+				}
 			}
 		}
 	}
@@ -114,11 +123,13 @@ public final class PassoutCamera {
 		return on || offAt > 0;
 	}
 
-	/** One lap round the body takes this long, seconds: slow, so it is a calm view of yourself lying there. */
-	private static final double LAP = 16;
-	private static final double RADIUS = 2.3, HEIGHT = 1.5;
+	/**
+	 * Where the camera stands: beside the lying body, a little towards the head so the face is seen, high enough to look down at it,
+	 * not far. It does not circle: a still picture of yourself on the floor is easier to look at.
+	 */
+	private static final double SIDE = 2.1, TOWARDS_HEAD = 0.55, HEIGHT = 1.45;
 
-	/** Your own shot: a camera that slowly circles your body while you lie, looking down at it. */
+	/** Your own shot: a camera standing beside your body while you lie, looking down at it. */
 	public static Shot shot(Entity entity, Level level, float partialTicks) {
 		Minecraft mc = Minecraft.getInstance();
 		if (entity == null || entity != mc.player || level == null || !out()) {
@@ -129,17 +140,29 @@ public final class PassoutCamera {
 			return null;
 		}
 		Vec3 eye = entity.getEyePosition(partialTicks);
-		Vec3 body = entity.position().add(0, 0.35, 0);
-		// Starts behind the player and goes round; a little rise and fall so it floats.
-		double seconds = (System.nanoTime() - since) / 1e9;
-		double angle = Math.toRadians(entity.getYRot()) + Math.PI + seconds * (2 * Math.PI / LAP);
-		double up = HEIGHT + 0.25 * Math.sin(seconds * 2 * Math.PI / 7);
-		Vec3 wanted = body.add(-Math.sin(angle) * RADIUS, up, Math.cos(angle) * RADIUS);
-		HitResult hit = level.clip(new ClipContext(body, wanted, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, entity));
-		Vec3 far = wanted;
-		if (hit.getType() != HitResult.Type.MISS) {
-			double d = Math.max(0.4, hit.getLocation().distanceTo(body) - 0.25);
-			far = body.add(wanted.subtract(body).normalize().scale(d));
+		Vec3 body = entity.position().add(0, 0.3, 0);
+		// The body lies along the way the bed faces (the head to it); else along where the player was looking.
+		float lie = entity instanceof net.minecraft.world.entity.LivingEntity living && living.getBedOrientation() != null
+				? living.getBedOrientation().toYRot() : entity.getYRot();
+		double yaw = Math.toRadians(lie);
+		Vec3 head = new Vec3(-Math.sin(yaw), 0, Math.cos(yaw));
+		Vec3 side = new Vec3(Math.cos(yaw), 0, Math.sin(yaw));
+		// Of the two sides take the one with more room (a wall on one side must not push the camera into the body).
+		Vec3 far = null;
+		double room = -1;
+		for (int sign = -1; sign <= 1; sign += 2) {
+			Vec3 wanted = body.add(side.scale(SIDE * sign)).add(head.scale(TOWARDS_HEAD)).add(0, HEIGHT, 0);
+			HitResult hit = level.clip(new ClipContext(body, wanted, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, entity));
+			Vec3 spot = wanted;
+			if (hit.getType() != HitResult.Type.MISS) {
+				double d = Math.max(0.4, hit.getLocation().distanceTo(body) - 0.25);
+				spot = body.add(wanted.subtract(body).normalize().scale(d));
+			}
+			double free = spot.distanceTo(body);
+			if (free > room) {
+				room = free;
+				far = spot;
+			}
 		}
 		Vec3 look = body.subtract(far);
 		float farYaw = (float) Math.toDegrees(Math.atan2(-look.x, look.z));
