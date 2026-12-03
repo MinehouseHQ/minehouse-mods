@@ -5,6 +5,7 @@
   "client": [
     "AvatarRendererMixin",
     "CaskScreenMixin",
+    "SlotPlaceAccess",
     "CameraMixin",
     "PokerHudMixin",
     "EntityRenderDispatcherMixin",
