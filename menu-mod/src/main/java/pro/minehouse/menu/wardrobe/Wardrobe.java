@@ -37,6 +37,7 @@ public final class Wardrobe {
 		ClientLifecycleEvents.CLIENT_STARTED.register(client -> PunchyHandCompat.init());
 		PetPat.init();
 		PassoutCamera.init();
+		StirBar.init();
 		CosmeticReveal.init();
 		PetCarry.init();
 		WardrobeRoute.init();
