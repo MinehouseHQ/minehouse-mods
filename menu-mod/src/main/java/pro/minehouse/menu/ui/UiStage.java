@@ -47,6 +47,8 @@ final class UiStage {
 
 	int width;
 	int depth;
+	/** The finished model's height in cells (node "sh"), 0 when the server does not say: then only the floor is fitted. */
+	int height;
 	float yaw = YAW;
 	/** When the stage was last turned by itself (node flag "spin"), 0 while it is not spinning. */
 	long spinAt;
@@ -103,6 +105,7 @@ final class UiStage {
 	void update(JsonObject node) {
 		width = UiTree.num(node, "sw", width);
 		depth = UiTree.num(node, "sd", depth);
+		height = UiTree.num(node, "sh", height);
 		JsonElement list = node.get("parts");
 		if (list == null || !list.isJsonArray()) return;
 		long now = System.currentTimeMillis();

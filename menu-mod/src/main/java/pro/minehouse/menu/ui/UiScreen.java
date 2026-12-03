@@ -1489,6 +1489,14 @@ public final class UiScreen extends Screen implements Fitting {
 		float span = (float) Math.sqrt(st.width * st.width + st.depth * st.depth);
 		float scale = Math.min(n.w, n.h * 1.4F) * 0.78F / Math.max(1F, span);
 		float lift = (n.h * 0.18F) / scale;
+		if (st.height > 0) {
+			// A tall build (a still is seven layers and a floor) must not stick out of the top: fit the whole height, tipped
+			// by the pitch, and put the middle of it in the middle of the box.
+			double tip = Math.toRadians(st.pitch);
+			float tall = (float) (st.height * Math.cos(tip) + span * Math.sin(tip));
+			scale = Math.min(scale, (n.h - 8F) / Math.max(1F, tall));
+			lift = (float) (st.height * Math.cos(tip) / 2.0);
+		}
 		var clip = g.scissorStack.peek();
 		g.guiRenderState.addPicturesInPictureState(new StageRenderer.State(st.frame(System.currentTimeMillis()), st.width, st.depth,
 				st.yaw, st.pitch, lift, x0 + 1, y0 + 1, x1 - 1, y1 - 1, scale, clip));
