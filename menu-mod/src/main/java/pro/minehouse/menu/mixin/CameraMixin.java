@@ -46,6 +46,13 @@ public abstract class CameraMixin {
 			setPosition(poker.position());
 			return;
 		}
+		pro.minehouse.menu.wardrobe.PassoutCamera.Shot lying = pro.minehouse.menu.wardrobe.PassoutCamera.shot(entity, level, partialTicks);
+		if (lying != null) {
+			detached = true;
+			setRotation(lying.yRot(), lying.xRot());
+			setPosition(lying.position());
+			return;
+		}
 		PetPat.Shot pat = PetPat.shot(entity, level, partialTicks);
 		if (pat != null) {
 			detached = true;
