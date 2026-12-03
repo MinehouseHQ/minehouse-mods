@@ -962,8 +962,12 @@ public final class UiScreen extends Screen implements Fitting {
 				int[] c = {n.x - 1, n.y - 1, n.x + n.w + 1, n.y + n.h};
 				g.enableScissor(c[0], c[1], c[2], c[3]);
 				if (n.children.isEmpty() && n.str("empty") != null) {
-					Component e = Component.literal(n.str("empty"));
-					g.text(font, e, n.x + n.w / 2 - font.width(e) / 2, n.y + Math.min(30, n.h / 2 - 4), Theme.MUTED, false);
+					int y = n.y + Math.max(0, Math.min(30, (n.h - n.lines.size() * UiTree.LINE) / 2));
+					for (String line : n.lines) {
+						Component e = Component.literal(line);
+						g.text(font, e, n.x + (n.w - font.width(e)) / 2, y, Theme.MUTED, false);
+						y += UiTree.LINE;
+					}
 				}
 				for (Node child : n.children) {
 					if (child.y > n.y + n.h || child.y + child.h < n.y) continue;

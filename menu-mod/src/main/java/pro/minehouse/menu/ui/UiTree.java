@@ -313,6 +313,12 @@ public final class UiTree {
 			layout(c, cx, cy, cw);
 			c.h = ch;
 		}
+		// The message of an empty grid is wrapped to the grid: on one line a long one stuck out and was cut off at both sides.
+		String empty = n.str("empty");
+		if (n.children.isEmpty() && empty != null) {
+			n.lines = measure.wrap(empty, false, Math.max(1, n.w - 16));
+			viewH = Math.max(viewH, n.lines.size() * LINE + 16);
+		}
 		return viewH + n.padY * 2;
 	}
 

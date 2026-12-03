@@ -52,6 +52,15 @@ class UiTreeTest {
 	}
 
 	@Test
+	void messageOfAnEmptyGridIsWrappedInsideIt() {
+		UiTree.Node grid = parse("{\"t\":\"grid\",\"cols\":2,\"cw\":137,\"ch\":52,\"gap\":6,\"rows\":3,"
+				+ "\"empty\":\"You have not found anything yet. Brew something: throw ingredients into a cauldron over a fire.\",\"children\":[]}");
+		new UiTree(MONO, true).layout(grid, 0, 0, 280);
+		assertTrue(grid.lines.size() > 1);
+		for (String line : grid.lines) assertTrue(MONO.width(line, false) <= 280, line);
+	}
+
+	@Test
 	void gridShowsMoreRowsWhenTall() {
 		String json = "{\"t\":\"col\",\"pad\":8,\"gap\":8,\"children\":[{\"t\":\"tabs\",\"children\":[{\"t\":\"tab\",\"text\":\"Head\",\"active\":true},"
 				+ "{\"t\":\"tab\",\"text\":\"Back\"},{\"t\":\"tab\",\"text\":\"Wings\"},{\"t\":\"tab\",\"text\":\"Belt\"},{\"t\":\"tab\",\"text\":\"Pets\"}]},"
