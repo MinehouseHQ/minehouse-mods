@@ -39,6 +39,7 @@ public final class Wardrobe {
 		PassoutCamera.init();
 		StirBar.init();
 		StirCard.init();
+		CaskWindow.init();
 		CosmeticReveal.init();
 		PetCarry.init();
 		WardrobeRoute.init();

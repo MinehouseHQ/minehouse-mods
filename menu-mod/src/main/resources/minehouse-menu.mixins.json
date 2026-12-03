@@ -4,6 +4,7 @@
   "compatibilityLevel": "JAVA_25",
   "client": [
     "AvatarRendererMixin",
+    "CaskScreenMixin",
     "CameraMixin",
     "PokerHudMixin",
     "EntityRenderDispatcherMixin",
