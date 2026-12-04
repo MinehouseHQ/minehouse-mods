@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
@@ -36,6 +37,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomModelData;
 
 /**
@@ -63,7 +65,11 @@ public final class WardrobeSelf {
 	static final RenderStateDataKey<List<ItemStackRenderState>> EXTRA_SHOULDERS = RenderStateDataKey.create(() -> "minehouse:extra_shoulders");
 
 	// A distinct wire ID lets pre-shoulder clients leave this passenger to the vanilla renderer.
-	private static final Identifier KARAT_DISPLAY = Identifier.fromNamespaceAndPath("minehouse-cosmetics-display", "karat");
+	private static final String DISPLAY_NAMESPACE = "minehouse-cosmetics-display";
+	private static final Identifier KARAT_DISPLAY = Identifier.fromNamespaceAndPath(DISPLAY_NAMESPACE, "karat");
+	private static final Map<String, Identifier> ELYTRA_WING_SELECTORS = Map.of(
+			"demon_wings", Identifier.fromNamespaceAndPath(DISPLAY_NAMESPACE, "items/demon_wings.json"),
+			"angel_wings", Identifier.fromNamespaceAndPath(DISPLAY_NAMESPACE, "items/angel_wings.json"));
 	/** Capability only: the server sends identity through the normal tracked passenger packets. */
 	private record ElementalObservers() implements CustomPacketPayload {
 		static final Type<ElementalObservers> TYPE = new Type<>(Identifier.fromNamespaceAndPath(WardrobeNet.NS, "elemental_observers"));
@@ -126,7 +132,16 @@ public final class WardrobeSelf {
 
 	private static boolean isCosmeticStack(ItemStack stack) {
 		Identifier model = stack.get(DataComponents.ITEM_MODEL);
-		return model != null && (WardrobeNet.NS.equals(model.getNamespace()) || KARAT_DISPLAY.equals(model));
+		return model != null && (WardrobeNet.NS.equals(model.getNamespace()) || KARAT_DISPLAY.equals(model) || isElytraWingDisplay(model));
+	}
+
+	private static boolean isElytraWingDisplay(Identifier model) {
+		return model != null && DISPLAY_NAMESPACE.equals(model.getNamespace()) && ELYTRA_WING_SELECTORS.containsKey(model.getPath());
+	}
+
+	static boolean hasElytraWingSelector(String id, Predicate<Identifier> hasResource) {
+		Identifier alias = id == null ? null : ELYTRA_WING_SELECTORS.get(id);
+		return alias != null && hasResource.test(alias);
 	}
 
 	/** Equipment and this tracked data are updated by the packets, before the display's next render tick. */
@@ -156,7 +171,10 @@ public final class WardrobeSelf {
 		if (avatar != mc.player) {
 			int observed = avatar.getId();
 			extractObserved(avatar.getItemBySlot(EquipmentSlot.HEAD), avatar.getPassengers(), state, avatar.level().getGameTime(),
-					(out, stack) -> FrameBlend.observed(out, observed, stack),
+					(out, stack) -> {
+						if (state.isFallFlying && isElytraWingDisplay(stack.get(DataComponents.ITEM_MODEL))) FrameBlend.resolve(out, stack, null);
+						else FrameBlend.observed(out, observed, stack);
+					},
 					id -> ElementalLimbLayer.bake(mc, id));
 			return;
 		}
@@ -216,7 +234,14 @@ public final class WardrobeSelf {
 		String back = worn.get("backpack");
 		String kind = back == null ? null : kindOf(back);
 		CosmeticMotion.Pick backPick = CosmeticMotion.worn(avatar.getId(), net.item(back), fittingRoom);
-		if (back != null && CosmeticMotion.draw(backPick) && visible(state) && !(kind != null && underGlider(state))) {
+		if (!fittingRoom && hasElytraWingSelector(back, id -> mc.getResourceManager().getResource(id).isPresent())) {
+			// No pack: leave the vanilla wings alone. The local renderer alone owns this display state.
+			if (CosmeticMotion.draw(backPick)) {
+				var wingPick = wingFlightPick(state, avatar.getId(), net.item(back), backPick);
+				var stack = WardrobeScreen.stack(back, wingPick == null ? -1 : wingPick.a());
+				extractElytraWings(state, stack, (out, item) -> FrameBlend.resolve(out, item, wingPick));
+			}
+		} else if (back != null && CosmeticMotion.draw(backPick) && visible(state) && !(kind != null && underGlider(state))) {
 			ItemStackRenderState model = new ItemStackRenderState();
 			FrameBlend.resolve(model, WardrobeScreen.stack(back, backPick == null ? -1 : backPick.a()), backPick);
 			state.setData(BACKPACK, model);
@@ -299,6 +324,16 @@ public final class WardrobeSelf {
 			String slot = cmd == null ? null : cmd.getString(1);
 			// Extra layers (Cosmetics 0.22+, flag "layer"): drawn beside the primary one.
 			boolean layer = cmd != null && "layer".equals(cmd.getString(2));
+			if (isElytraWingDisplay(stack.get(DataComponents.ITEM_MODEL)) && "backpack".equals(slot)) {
+				if (!state.isInvisible && !state.isSpectator && (visible(state) || state.isFallFlying)) {
+					ItemStackRenderState model = new ItemStackRenderState();
+					bake.accept(model, stack);
+					state.setData(BACKPACK, model);
+					state.setData(BACK_KIND, "wings");
+					if (!model.isEmpty()) state.showCape = false;
+				}
+				continue;
+			}
 			if ("hat".equals(slot)) {
 				boolean shoulder = KaratMount.onShoulder(stack.get(DataComponents.ITEM_MODEL).getPath(), FrameBlend.frame(stack));
 				// Equipment wins if the two packets briefly overlap at a perch change.
@@ -340,6 +375,30 @@ public final class WardrobeSelf {
 				extraList(state, EXTRA_BACKPACKS).add(model);
 			}
 		}
+	}
+
+	private static CosmeticMotion.Pick wingFlightPick(AvatarRenderState state, int entity, WardrobeNet.Item wings,
+			CosmeticMotion.Pick fallback) {
+		if (!state.isFallFlying || wings == null) return fallback;
+		var clip = wings.clips().get("glide");
+		if (clip == null) return fallback;
+		var snapshot = WardrobeNet.animation;
+		int frame = snapshot != null && snapshot.entityId() == entity && wings.id().equals(snapshot.backpack().cosmetic())
+				? snapshot.backpack().index() : -1;
+		return CosmeticMotion.Pick.of(frame >= clip.start() && frame < clip.start() + clip.frames() ? frame : clip.start());
+	}
+
+	static void extractElytraWings(AvatarRenderState state, ItemStack stack, BiConsumer<ItemStackRenderState, ItemStack> bake) {
+		boolean elytra = state.chestEquipment.is(Items.ELYTRA) && underGlider(state);
+		if (!(state.hasPose(Pose.STANDING) || state.hasPose(Pose.CROUCHING) || state.isFallFlying && elytra)
+				|| state.isInvisible || state.isSpectator || underGlider(state) && !elytra) return;
+		ItemStackRenderState model = new ItemStackRenderState();
+		bake.accept(model, stack);
+		if (model.isEmpty()) return;
+		state.setData(BACKPACK, model);
+		state.setData(BACK_KIND, "wings");
+		if (elytra) state.chestEquipment = ItemStack.EMPTY; // never write the local inventory
+		state.showCape = false;
 	}
 
 	private static void setShoulder(AvatarRenderState state, Consumer<ItemStackRenderState> bake) {

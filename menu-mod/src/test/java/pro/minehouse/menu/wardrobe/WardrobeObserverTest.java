@@ -37,6 +37,8 @@ import net.minecraft.world.item.component.CustomModelData;
 import net.minecraft.world.level.Level;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import sun.reflect.ReflectionFactory;
 
 class WardrobeObserverTest {
@@ -109,6 +111,74 @@ class WardrobeObserverTest {
 			source.getSlot(0).set(incoming); // Restore the sender for the second recipient.
 			source.getEntityData().packDirty();
 		}
+	}
+
+	@ParameterizedTest
+	@CsvSource({"demon_wings, 134", "angel_wings, 123"})
+	void replacementWingPassengerAttachesToTheTorsoInActualGlide(String id, int glideFrame) {
+		var source = new Display.ItemDisplay(EntityTypes.ITEM_DISPLAY, level);
+		var wings = passenger();
+		var other = passenger();
+		var frame = stack("minehouse-cosmetics-display:" + id, glideFrame, "backpack");
+		receiveItemData(source, wings, frame);
+		receiveItemData(source, other, stack("minehouse-cosmetics:basic_backpack", 0, "backpack"));
+		var state = new State();
+		state.pose = Pose.FALL_FLYING;
+		state.isFallFlying = true;
+		WardrobeSelf.extractObserved(ItemStack.EMPTY, List.of(other, wings), state, 0, state::bake, limb -> fail());
+		assertTrue(WardrobeSelf.isCosmeticDisplay(wings), "updated clients must not also render the fallback display");
+		var attached = state.stack(WardrobeSelf.BACKPACK);
+		assertNotNull(attached, "first received glide frame attaches to the torso");
+		assertEquals(frame.get(DataComponents.ITEM_MODEL), attached.get(DataComponents.ITEM_MODEL));
+		assertEquals(glideFrame, FrameBlend.frame(attached));
+		assertNull(state.getData(WardrobeSelf.EXTRA_BACKPACKS), "unrelated cosmetics keep their old flight gate");
+		var unrelatedAlias = passenger();
+		receiveItemData(source, unrelatedAlias, stack("minehouse-cosmetics-display:basic_backpack", 0, "backpack"));
+		assertFalse(WardrobeSelf.isCosmeticDisplay(unrelatedAlias), "do not capture the entire fallback namespace");
+	}
+
+	@ParameterizedTest
+	@CsvSource({"demon_wings, angel_wings", "angel_wings, demon_wings"})
+	void localReplacementRequiresTheExactWornSelector(String id, String other) {
+		var alias = Identifier.parse("minehouse-cosmetics-display:items/" + id + ".json");
+		var canonical = Identifier.parse("minehouse-cosmetics:items/" + id + ".json");
+		assertTrue(WardrobeSelf.hasElytraWingSelector(id, alias::equals));
+		assertFalse(WardrobeSelf.hasElytraWingSelector(id, canonical::equals), "an older pack is not a replacement pack");
+		assertFalse(WardrobeSelf.hasElytraWingSelector(other, alias::equals), "other variant's selector does not enable this one");
+		assertFalse(WardrobeSelf.hasElytraWingSelector("basic_backpack", key -> fail("not allowlisted")));
+	}
+
+	@ParameterizedTest
+	@CsvSource({"demon_wings, 134", "angel_wings, 123"})
+	void localReplacementOnlyClearsRenderStateAfterBakingTheWings(String id, int glideFrame) {
+		var elytra = new ItemStack(Items.ELYTRA);
+		elytra.setDamageValue(33);
+		var frame = stack("minehouse-cosmetics:" + id, glideFrame, "backpack");
+		for (Pose pose : List.of(Pose.STANDING, Pose.CROUCHING, Pose.FALL_FLYING)) {
+			var state = new State();
+			state.pose = pose;
+			state.isFallFlying = pose == Pose.FALL_FLYING;
+			state.chestEquipment = elytra;
+			state.showCape = true;
+			WardrobeSelf.extractElytraWings(state, frame, (out, item) -> {});
+			assertSame(elytra, state.chestEquipment, "missing geometry must not hide native elytra");
+			assertTrue(state.showCape);
+			WardrobeSelf.extractElytraWings(state, frame, state::bake);
+			assertSame(frame, state.stack(WardrobeSelf.BACKPACK));
+			assertTrue(state.chestEquipment.isEmpty());
+			assertFalse(state.showCape);
+			assertTrue(elytra.has(DataComponents.GLIDER));
+			assertEquals(33, elytra.getDamageValue());
+		}
+		var state = new State();
+		state.pose = Pose.FALL_FLYING;
+		state.chestEquipment = elytra;
+		WardrobeSelf.extractElytraWings(state, frame, (out, item) -> fail("pose alone is not flight"));
+		assertSame(elytra, state.chestEquipment);
+		state.pose = Pose.STANDING;
+		state.chestEquipment = new ItemStack(Items.IRON_CHESTPLATE);
+		WardrobeSelf.extractElytraWings(state, frame, state::bake);
+		assertTrue(state.chestEquipment.is(Items.IRON_CHESTPLATE));
 	}
 
 	@Test
