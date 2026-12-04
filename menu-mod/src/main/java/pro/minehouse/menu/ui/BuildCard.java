@@ -121,7 +121,16 @@ public final class BuildCard {
 	private static void tick(Minecraft mc) {
 		while (next.consumeClick()) turn(1);
 		while (previous.consumeClick()) turn(-1);
-		while (toggle.consumeClick()) hidden = !hidden;
+		while (toggle.consumeClick()) {
+			if (!loaded) continue;
+			// First press hides the card, the next one (while hidden) closes it for good until the server sends it again.
+			if (hidden) {
+				loaded = false;
+				hidden = false;
+			} else {
+				hidden = true;
+			}
+		}
 		while (setup.consumeClick()) {
 			if (loaded && mc.gui.screen() == null) {
 				hidden = false;
@@ -219,7 +228,8 @@ public final class BuildCard {
 			hint.add(Tr.s("Колесо: размер, Esc: готово", "Wheel: size, Esc: done"));
 		} else {
 			hint.add(name(previous) + " / " + name(next) + Tr.s(": слои", ": layers"));
-			hint.add(name(setup) + Tr.s(": настроить, ", ": set up, ") + name(toggle) + Tr.s(": скрыть", ": hide"));
+			hint.add(name(setup) + Tr.s(": настроить", ": set up"));
+			hint.add(name(toggle) + Tr.s(": скрыть, ещё раз: закрыть", ": hide, again: close"));
 		}
 		int planH = depth * CELL;
 		int rest = PAD + 12 + 12 + planH + 4 + need.size() * 17 + 4 + (setting ? 18 : 0) + hint.size() * 10 + PAD;
