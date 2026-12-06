@@ -40,6 +40,7 @@ public final class Wardrobe {
 		StirBar.init();
 		StirCard.init();
 		PourCard.init();
+		ChopCard.init();
 		pro.minehouse.menu.ui.BuildCard.init();
 		CaskWindow.init();
 		CosmeticReveal.init();
