@@ -83,6 +83,7 @@ public final class WardrobeSelf {
 	}
 
 	static void init() {
+		ElementalSkinTexture.init();
 		PayloadTypeRegistry.clientboundPlay().register(ElementalObservers.TYPE, StreamCodec.unit(new ElementalObservers()));
 		ClientPlayNetworking.registerGlobalReceiver(ElementalObservers.TYPE, (payload, context) -> {});
 		LivingEntityRenderLayerRegistrationCallback.EVENT.register((type, renderer, helper, context) -> {

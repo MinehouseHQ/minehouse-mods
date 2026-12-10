@@ -204,6 +204,31 @@ class ElementalFootfallTest {
 		}
 	}
 
+	@Test
+	void nativeTreadsUseAllTwelvePosesAndExpireInFourteenTicks() {
+		for (String kind : List.of("magma", "wind")) {
+			var trail = new ElementalFootfalls<Integer>();
+			var world = new Object();
+			for (double x : new double[] {0, 0.65}) {
+				trail.begin(world);
+				trail.sample(1, kind, point(x, 0), true, FLAT);
+				trail.end();
+			}
+			var stamp = trail.stamps().getFirst();
+			var frames = new java.util.HashSet<Integer>();
+			for (int age = 0; age < 14; age++) {
+				assertEquals(List.of(stamp), trail.stamps());
+				frames.add(ElementalTrailRenderer.stepFrame(kind, age, 0));
+				assertEquals(age, trail.frame(stamp));
+				trail.begin(world);
+				trail.sample(1, kind, point(.65, 0), false, FLAT);
+				trail.end();
+			}
+			assertEquals(java.util.Set.copyOf(java.util.stream.IntStream.range(0, 12).boxed().toList()), frames);
+			assertTrue(trail.stamps().isEmpty());
+		}
+	}
+
 	private static Vec3 point(double x, double z) {
 		return new Vec3(x, 64, z);
 	}

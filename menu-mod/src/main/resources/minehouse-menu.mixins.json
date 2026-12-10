@@ -16,6 +16,7 @@
     "LevelRendererMixin",
     "LivingEntityRendererMixin",
     "LivingEntityRendererSubmitMixin",
+    "ParticlePositionAccess",
     "RidingMinecartSoundMixin",
     "ScreenshotMixin",
     "ServerMenuButtonMixin",

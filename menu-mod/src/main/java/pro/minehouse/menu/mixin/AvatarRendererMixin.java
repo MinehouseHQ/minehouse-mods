@@ -17,7 +17,12 @@ public abstract class AvatarRendererMixin {
 	private void minehouse$cosmetics(Avatar avatar, AvatarRenderState state, float partialTick, CallbackInfo ci) {
 		// Before the cosmetics: a player carrying a pet turns the body with the head.
 		pro.minehouse.menu.wardrobe.PetCarry.extract(state);
+		var pulse = pro.minehouse.menu.wardrobe.ElementalSkinTexture.KIND;
+		state.setData(pulse, null);
 		WardrobeSelf.extract(avatar, state);
+		String kind = state.getData(pulse);
+		if (kind != null) pro.minehouse.menu.wardrobe.ElementalSkinTexture.apply(
+				net.minecraft.client.Minecraft.getInstance(), state, kind, avatar.level().getGameTime(), partialTick);
 		PetPat.extract(avatar, state);
 	}
 }

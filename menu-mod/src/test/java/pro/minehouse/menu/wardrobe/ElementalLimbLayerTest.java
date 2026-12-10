@@ -16,6 +16,8 @@ import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.resources.Identifier;
 import net.fabricmc.fabric.api.client.rendering.v1.RenderStateDataKey;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.player.PlayerModelType;
+import net.minecraft.world.entity.player.PlayerSkin;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
@@ -36,7 +38,7 @@ class ElementalLimbLayerTest {
 			var parts = new net.minecraft.client.model.geom.ModelPart[] { model.rightArm, model.leftArm, model.rightLeg, model.leftLeg };
 			var names = new String[] { "right_arm", "left_arm", "right_leg", "left_leg" };
 			var limbs = ElementalLimbLayer.Limb.values();
-			for (int i = 0; i < limbs.length; i++) {
+			for (int i = 0; i < parts.length; i++) {
 				var limb = limbs[i];
 				assertSame(parts[i], limb.part(model));
 				String suffix = !slim && i < 2 ? "_wide" : "";
@@ -130,10 +132,75 @@ class ElementalLimbLayerTest {
 	}
 
 	@Test
-	void onlyOriginalElementalsAreEligibleForTrails() {
+	void allAnimatedElementalsAreEligibleForTrails() {
 		assertNull(ElementalLimbLayer.animatedKind("afterlife_mantis"));
-		for (String theme : List.of("ember", "rime", "end")) {
+		for (String theme : List.of("ember", "rime", "end", "magma", "wind")) {
 			assertEquals(theme, ElementalLimbLayer.animatedKind("elemental_" + theme));
+		}
+	}
+
+	@Test
+	void nativeThemesResolveBothLegsAndOnlyWindHasATorso() {
+		for (String kind : List.of("magma", "wind")) {
+			for (boolean slim : new boolean[] {true, false}) {
+				var ids = new ArrayList<Identifier>();
+				int frame = ElementalLimbLayer.renderFrame(kind, 15, .99f);
+				assertEquals(7, frame);
+				assertEquals(0, ElementalLimbLayer.renderFrame(kind, 16, 0));
+				var models = ElementalLimbLayer.resolve(kind, slim, frame, id -> {
+					ids.add(id);
+					var out = new ItemStackRenderState();
+					out.newLayer();
+					return out;
+				});
+				assertNotNull(models);
+				String suffix = slim ? "" : "_wide";
+				var parts = new ArrayList<>(List.of("right_arm" + suffix, "left_arm" + suffix, "right_leg", "left_leg"));
+				if (kind.equals("wind")) parts.add("body" + suffix);
+				assertEquals(parts.stream().map(part -> Identifier.parse("minehouse-menu:elemental/" + kind + "/" + part + "/f7")).toList(), ids);
+			}
+		}
+	}
+
+	@Test
+	void windSubmitsEachPosedPartWithThePositiveDeterminantDemoMount() {
+		boolean slim = true;
+		var model = new PlayerModel(LayerDefinition.create(PlayerModel.createMesh(CubeDeformation.NONE, slim), 64, 64).bakeRoot(), slim);
+		var drawn = new ArrayList<Matrix4f>();
+		var attachments = ElementalLimbLayer.resolve("wind", slim, 3, id -> {
+			var out = new ItemStackRenderState() {
+				@Override public void submit(PoseStack poses, SubmitNodeCollector nodes, int light, int overlay, int outline) {
+					drawn.add(new Matrix4f(poses.last().pose()));
+				}
+			};
+			out.newLayer();
+			return out;
+		});
+		var state = new AvatarRenderState() {
+			@Override @SuppressWarnings("unchecked")
+			public <T> T getData(RenderStateDataKey<T> key) {
+				return (T) attachments;
+			}
+		};
+		state.skin = PlayerSkin.insecure(null, null, null, PlayerModelType.SLIM);
+		state.pose = Pose.CROUCHING;
+		state.isCrouching = true;
+		state.walkAnimationPos = 2.1f;
+		state.walkAnimationSpeed = 0.6f;
+		model.setupAnim(state);
+		model.root().yRot = .27f;
+		model.body.zRot = .41f;
+		new ElementalLimbLayer(() -> model).submit(new PoseStack(), null, 0, state, 0, 0);
+		var parts = List.of(model.rightArm, model.leftArm, model.rightLeg, model.leftLeg, model.body);
+		assertEquals(parts.size(), drawn.size());
+		for (int i = 0; i < parts.size(); i++) {
+			var expected = new PoseStack();
+			model.root().translateAndRotate(expected);
+			parts.get(i).translateAndRotate(expected);
+			var point = new Vector3f(.08f, -.32f, .16f);
+			var actual = drawn.get(i).transformPosition(new Vector3f(point));
+			assertTrue(actual.equals(expected.last().pose().transformPosition(point.x, -point.y, -point.z, new Vector3f()), 1e-6f));
+			assertTrue(drawn.get(i).determinant() > 0, "native model winding must not be reversed");
 		}
 	}
 

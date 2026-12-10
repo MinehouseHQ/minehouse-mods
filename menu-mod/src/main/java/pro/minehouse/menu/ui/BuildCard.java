@@ -71,6 +71,22 @@ public final class BuildCard {
 		}
 	}
 
+	/** The same card for the stoves of the cooking mod: the same scene, another channel. */
+	public record Stove(String title, String scene) implements CustomPacketPayload {
+		static final Type<Stove> TYPE = new Type<>(Identifier.fromNamespaceAndPath("minehouse-cooking", "build_card"));
+		static final StreamCodec<FriendlyByteBuf, Stove> CODEC = CustomPacketPayload.codec(
+				(p, buf) -> {
+					buf.writeUtf(p.title(), 256);
+					buf.writeUtf(p.scene(), 262144);
+				},
+				buf -> new Stove(buf.readUtf(256), buf.readUtf(262144)));
+
+		@Override
+		public Type<Stove> type() {
+			return TYPE;
+		}
+	}
+
 	/** One block of the build. */
 	private record Cell(int x, int y, int z, Item item) {
 	}
@@ -104,6 +120,8 @@ public final class BuildCard {
 	public static void init() {
 		PayloadTypeRegistry.clientboundPlay().register(Payload.TYPE, Payload.CODEC);
 		ClientPlayNetworking.registerGlobalReceiver(Payload.TYPE, (p, ctx) -> ctx.client().execute(() -> receive(p)));
+		PayloadTypeRegistry.clientboundPlay().register(Stove.TYPE, Stove.CODEC);
+		ClientPlayNetworking.registerGlobalReceiver(Stove.TYPE, (p, ctx) -> ctx.client().execute(() -> receive(new Payload(p.title(), p.scene()))));
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> loaded = false);
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("minehouse-menu", "build_card"), BuildCard::hud);
 		next = key("key.minehouse.build_next", InputConstants.KEY_RIGHT);

@@ -11,6 +11,7 @@ import net.minecraft.world.phys.Vec3;
 final class ElementalFootfalls<T> {
 	static final int LAST_FRAME = 36; // Inclusive endpoint of the baked once clip, at 20 fps.
 	static final int MAX_STAMPS = 96;
+	static final int NATIVE_TREAD_TICKS = 14; // 0.7 s, matching the short demo treads.
 	private static final double STRIDE = 0.65;
 	private static final double HALF_STANCE = 0.13;
 	private static final double GROUND_LIFT = 0.01;
@@ -47,7 +48,7 @@ final class ElementalFootfalls<T> {
 			this.world = world;
 		}
 		tick++;
-		while (!stamps.isEmpty() && tick - stamps.getFirst().born() > LAST_FRAME) stamps.removeFirst();
+		stamps.removeIf(stamp -> frame(stamp) >= (ElementalLimbLayer.nativeMount(stamp.kind()) ? NATIVE_TREAD_TICKS : LAST_FRAME + 1));
 	}
 
 	void clear() {

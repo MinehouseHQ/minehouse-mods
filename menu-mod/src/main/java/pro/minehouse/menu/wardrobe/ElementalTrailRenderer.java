@@ -1,7 +1,5 @@
 package pro.minehouse.menu.wardrobe;
 
-import java.util.WeakHashMap;
-
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents;
@@ -13,8 +11,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.item.CuboidItemModelWrapper;
-import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -24,30 +20,33 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Pose;
-import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
-/** World-space companion to the elemental limb overlay. No entities, packets, or hand-render hooks. */
+/** World-space footfalls and Wind particles; no extra entities, packets, or hand-render hooks. */
 final class ElementalTrailRenderer {
 	private static final double RANGE_SQUARED = 48 * 48;
+	private static final int NATIVE_TREAD_FRAMES = 12;
 	private static final ElementalFootfalls<AbstractClientPlayer> TRAIL = new ElementalFootfalls<>();
-	// Resource reloads replace model identities; don't pin the old atlas or its bakes.
-	private static final WeakHashMap<CuboidItemModelWrapper, ItemStackRenderState> BAKES = new WeakHashMap<>();
+	private static final WindOrbit WIND = new WindOrbit();
 
 	private ElementalTrailRenderer() {
 	}
 
 	static void init() {
-		ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> TRAIL.clear());
-		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> TRAIL.clear());
-		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> TRAIL.clear());
+		ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> clear());
+		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> clear());
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> clear());
 		ClientTickEvents.END_CLIENT_TICK.register(ElementalTrailRenderer::tick);
 		LevelRenderEvents.COLLECT_SUBMITS.register(ElementalTrailRenderer::submit);
+	}
+
+	private static void clear() {
+		TRAIL.clear();
+		WIND.clear();
 	}
 
 	private static boolean inFitting(Minecraft mc) {
@@ -61,7 +60,7 @@ final class ElementalTrailRenderer {
 	private static void tick(Minecraft mc) {
 		ClientLevel level = mc.level;
 		if (level == null || mc.player == null || inFitting(mc)) {
-			TRAIL.clear();
+			clear();
 			return;
 		}
 		if (mc.isPaused()) return;
@@ -73,8 +72,10 @@ final class ElementalTrailRenderer {
 			String kind = equipped(mc, player);
 			if (kind == null) continue;
 			TRAIL.sample(player, kind, player.position(), groundedTravel(player), foot -> groundHeight(level, player, foot));
+			if ("wind".equals(kind)) WIND.sample(mc, player, origin, level.getGameTime());
 		}
 		TRAIL.end();
+		WIND.end();
 	}
 
 	private static boolean groundedTravel(AbstractClientPlayer player) {
@@ -128,16 +129,13 @@ final class ElementalTrailRenderer {
 		return Identifier.fromNamespaceAndPath("minehouse-menu", "elemental/" + kind + "/step/f" + frame);
 	}
 
-	private static ItemStackRenderState frame(Minecraft mc, Identifier id) {
-		// Ignore deliberately empty poses and missing/overridden assets, not a substitute vanilla item.
-		if (!(mc.getModelManager().getItemModel(id) instanceof CuboidItemModelWrapper model)) return null;
-		return BAKES.computeIfAbsent(model, ignored -> {
-			var out = new ItemStackRenderState();
-			var item = new ItemStack(Items.PAPER);
-			item.set(DataComponents.ITEM_MODEL, id);
-			mc.getItemModelResolver().updateForTopItem(out, item, ItemDisplayContext.FIXED, mc.level, null, 0);
-			return out;
-		});
+	static int stepFrame(String kind, int age, float partial) {
+		if (ElementalLimbLayer.nativeMount(kind)) {
+			return Math.clamp((int) ((age + partial) * NATIVE_TREAD_FRAMES / ElementalFootfalls.NATIVE_TREAD_TICKS),
+					0, NATIVE_TREAD_FRAMES - 1);
+		}
+		return Math.min(ElementalFootfalls.LAST_FRAME * ElementalLimbLayer.samplesPerTick(kind),
+				ElementalLimbLayer.frameAtTick(kind, age, partial));
 	}
 
 	private static void submit(LevelRenderContext context) {
@@ -152,9 +150,8 @@ final class ElementalTrailRenderer {
 			if (stamp.wearer().level() != level || !visible(stamp.wearer()) || camera.pos.distanceToSqr(at) > RANGE_SQUARED
 					|| !loaded(level, at)) continue;
 			if (camera.cullFrustum != null && !camera.cullFrustum.isVisible(AABB.ofSize(at, 2, 2, 2))) continue;
-			int frame = Math.min(ElementalFootfalls.LAST_FRAME * ElementalLimbLayer.samplesPerTick(stamp.kind()),
-					ElementalLimbLayer.frameAtTick(stamp.kind(), TRAIL.frame(stamp), mc.getDeltaTracker().getGameTimeDeltaPartialTick(false)));
-			ItemStackRenderState model = frame(mc, modelId(stamp.kind(), frame));
+			int frame = stepFrame(stamp.kind(), TRAIL.frame(stamp), mc.getDeltaTracker().getGameTimeDeltaPartialTick(false));
+			var model = ElementalLimbLayer.bakeFixed(mc, modelId(stamp.kind(), frame), false);
 			if (model == null || model.isEmpty()) continue;
 			poses.pushPose();
 			try {

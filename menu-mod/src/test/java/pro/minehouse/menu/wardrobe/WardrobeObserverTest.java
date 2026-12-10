@@ -231,6 +231,34 @@ class WardrobeObserverTest {
 		assertNull(removed.getData(ElementalLimbLayer.MODELS));
 	}
 
+	@ParameterizedTest
+	@CsvSource({"magma, 4", "wind, 5"})
+	void nativeElementalMarkerSubmitsBothLegsOnTheSamePhase(String kind, int size) {
+		var marker = passenger();
+		var source = new Display.ItemDisplay(EntityTypes.ITEM_DISPLAY, level);
+		var stack = stack("minehouse-cosmetics:elemental_" + kind, 0, "belt");
+		stack.set(DataComponents.CUSTOM_MODEL_DATA, new CustomModelData(List.of(), List.of(),
+				List.of("f0", "belt", "limbs"), List.of()));
+		receiveItemData(source, marker, stack);
+		assertNull(marker.itemRenderState());
+		var state = new State();
+		state.skin = PlayerSkin.insecure(null, null, null, PlayerModelType.SLIM);
+		var ids = new ArrayList<Identifier>();
+		WardrobeSelf.extractObserved(ItemStack.EMPTY, List.of(marker), state, 15,
+				(out, item) -> fail("unexpected rigid fallback"), id -> {
+					ids.add(id);
+					var out = new ItemStackRenderState();
+					out.newLayer();
+					return out;
+				});
+		String prefix = "minehouse-menu:elemental/" + kind + "/";
+		assertTrue(ids.contains(Identifier.parse(prefix + "right_leg/f7")));
+		assertTrue(ids.contains(Identifier.parse(prefix + "left_leg/f7")));
+		assertEquals(size, state.getData(ElementalLimbLayer.MODELS).size());
+		assertNull(state.stack(WardrobeSelf.BELT));
+		assertFalse(WardrobeSelf.hidesLegs(state));
+	}
+
 	@Test
 	void usesUpdatedTrackedFrameBeforeDisplayTick() {
 		var display = passenger();

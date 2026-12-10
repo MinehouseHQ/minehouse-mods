@@ -66,6 +66,52 @@ class ElementalModelCodecTest {
     }
 
     @Test
+    void nativeMagmaAndWindFramesResolveWithoutDemoSkins() throws Exception {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        ItemModels.bootstrap();
+        var ops = new PlaceholderLookupProvider(ClientRegistryLayer.createRegistryAccess().compositeAccess())
+                .createSerializationContext(JsonOps.INSTANCE);
+        for (String kind : List.of("magma", "wind")) {
+            var parts = new java.util.ArrayList<>(List.of("right_arm", "left_arm", "right_arm_wide", "left_arm_wide",
+                    "right_leg", "left_leg", "step"));
+            if (kind.equals("wind")) parts.addAll(List.of("body", "body_wide"));
+            for (String part : parts) {
+                for (int frame = 0; frame < (part.equals("step") ? 12 : 8); frame++) {
+                    String key = "elemental/" + kind + "/" + part + "/f" + frame;
+                    try (var item = resource("items/" + key + ".json"); var mesh = resource("models/" + key + ".json")) {
+                        var selector = StrictJsonParser.parse(item);
+                        assertNotNull(ClientItem.CODEC.parse(ops, selector).getOrThrow(), key);
+                        assertEquals("minehouse-menu:" + key, selector.getAsJsonObject().getAsJsonObject("model").get("model").getAsString());
+                        var raw = StrictJsonParser.parse(mesh).getAsJsonObject();
+                        assertNotNull(CuboidModel.fromStream(new java.io.StringReader(raw.toString())), key);
+                        for (var entry : raw.getAsJsonObject("textures").entrySet()) {
+                            String texture = entry.getValue().getAsString();
+                            if (texture.startsWith("#")) continue;
+                            var id = net.minecraft.resources.Identifier.parse(texture);
+                            assertEquals("minehouse-menu", id.getNamespace());
+                            try (var png = getClass().getResourceAsStream("/assets/minehouse-menu/textures/" + id.getPath() + ".png")) {
+                                assertNotNull(png, texture);
+                                assertNotNull(javax.imageio.ImageIO.read(png), texture);
+                            }
+                        }
+                        if (part.endsWith("leg")) {
+                            boolean right = part.equals("right_leg");
+                            assertEquals(true, raw.getAsJsonArray("elements").asList().stream().anyMatch(element -> {
+                                var box = element.getAsJsonObject();
+                                float x = box.getAsJsonArray(right ? "to" : "from").get(0).getAsFloat();
+                                return box.getAsJsonObject("faces").has(right ? "east" : "west")
+                                        && (right ? x > 10.25f : x < 5.75f);
+                            }), key + " must cover the inner leg outside vanilla pants");
+                        }
+                    }
+                }
+            }
+        }
+        assertNull(getClass().getResource("/assets/elementshot/textures/entity/skin_0_0_0.png"));
+    }
+
+    @Test
     void firstPersonEmberInheritsEveryArmPoseButUsesItsOwnAtlas() throws Exception {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();

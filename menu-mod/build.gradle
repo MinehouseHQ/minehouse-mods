@@ -151,11 +151,35 @@ tasks.register('bakeElemental', Exec) {
 	commandLine 'python3', '-B', baker.asFile, sources.asFile, elementalResources.get().asFile
 }
 
+def nativeElementalResources = layout.buildDirectory.dir('generated/native-elemental-resources')
+
+tasks.register('bakeNativeElemental', Exec) {
+	def baker = layout.projectDirectory.file('tools/import_elemental_native.py')
+	inputs.dir(layout.projectDirectory.dir('models/elemental-native'))
+	inputs.file(baker)
+	outputs.dir(nativeElementalResources)
+	commandLine 'python3', '-B', baker.asFile, 'bake', nativeElementalResources.get().asFile
+}
+
+def elementalSkinResources = layout.buildDirectory.dir('generated/elemental-skin')
+
+tasks.register('bakeElementalSkin', Exec) {
+	def paths = layout.projectDirectory.file('models/elemental-skin/lines.json')
+	def baker = layout.projectDirectory.file('tools/bake_elemental_skin.py')
+	inputs.files(paths, baker)
+	outputs.dir(elementalSkinResources)
+	commandLine 'python3', '-B', baker.asFile, paths.asFile, elementalSkinResources.get().asFile
+}
+
 processResources {
+	dependsOn tasks.named('bakeElementalSkin')
+	from elementalSkinResources
 	// Box3D for ships (ShipBody): mods/box3d-native, the library for each platform built by box3d-native.yml.
 	from('../box3d-native/natives') { into 'natives' }
 	dependsOn tasks.named('bakeElemental')
 	from elementalResources
+	dependsOn tasks.named('bakeNativeElemental')
+	from nativeElementalResources
 	def version = project.version
 	inputs.property "version", version
 
