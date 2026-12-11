@@ -12,7 +12,6 @@ NS = "minehouse-menu"
 SOURCE = Path(__file__).resolve().parents[1] / "models/elemental-native"
 FRAMES = 8
 TREADS = 12
-LOOP = nf.FRAMES
 
 
 def inventory():
@@ -93,7 +92,8 @@ def bake(source, resources):
         key = f"elemental/{variant}"
         model = models[stem]
         validate(model, key)
-        if variant.endswith(tuple(f"/f{i}" for i in range(FRAMES))) and "/step/" not in variant:
+        if variant.split("/")[0] in ("magma", "wind") and (
+                "/step/" in variant or variant.endswith(tuple(f"/f{i}" for i in range(FRAMES)))):
             continue
         for alias, texture in model["textures"].items():
             if texture.startswith("#"):
@@ -112,6 +112,23 @@ def emit_model(root, key, model):
     write_json(root / f"items/{key}.json", {"model": {"type": "minecraft:model", "model": f"{NS}:{key}"}})
 
 
+def bake_treads(root, tex_dir):
+    """Footprints: a cooling scorch for Magma, a rising gust vortex for Wind (generated, not imported)."""
+    (tex_dir / "gust.png").write_bytes(nf.write_png(8, 8, nf.gust_texture()))
+    for f in range(nf.TREAD_FRAMES):
+        px = nf.magma_print(f)
+        (tex_dir / f"magma_print_{f}.png").write_bytes(nf.write_png(16, 16, px))
+        (tex_dir / f"magma_print_hot_{f}.png").write_bytes(nf.write_png(16, 16, nf.glow_of(px)))
+        model = nf.magma_step(f)
+        model["textures"] = {"print": f"{NS}:item/elemental/native/magma_print_{f}",
+                             "hot": f"{NS}:item/elemental/native/magma_print_hot_{f}",
+                             "spark": f"{NS}:item/elemental/native/spark", "particle": "#print"}
+        emit_model(root, f"elemental/magma/step/f{f}", model)
+        model = nf.wind_step(f)
+        model["textures"] = {"gust": f"{NS}:item/elemental/native/gust", "particle": "#gust"}
+        emit_model(root, f"elemental/wind/step/f{f}", model)
+
+
 def bake_loops(source, models, root, tex_dir):
     """Smooth loops: Magma cross-fades its atlases and glows, Wind's wisps circle the limb."""
     keys = []
@@ -128,7 +145,7 @@ def bake_loops(source, models, root, tex_dir):
     for part, short, width in parts:
         base = models[f"edge_{width}_{short}_0"]
         cleared = nf.clear_model(base, part)
-        for f in range(nf.FRAMES):
+        for f in range(nf.MAGMA_FRAMES):
             model = nf.with_glow(cleared, "glow")
             model["textures"] = {"edge": f"{NS}:item/elemental/native/magma_{f}",
                                  "glow": f"{NS}:item/elemental/native/magma_glow_{f}",
@@ -137,16 +154,16 @@ def bake_loops(source, models, root, tex_dir):
             emit_model(root, f"elemental/magma/{part}/f{f}", model)
     (tex_dir / "wind_edges.png").write_bytes((source / "wind_edges.png").read_bytes())
     (tex_dir / "relief.png").write_bytes((source / "relief.png").read_bytes())
+    bake_treads(root, tex_dir)
     wind_parts = parts + (("body", "body", 3), ("body_wide", "body", 4))
     for part, short, width in wind_parts:
         stem = f"relief_1_{width}_body_0" if short == "body" else f"windedge_{width}_{short}_0"
         base = models[stem]
-        copies = 2
-        for f in range(nf.FRAMES):
+        for f in range(nf.WIND_FRAMES):
             model = {k: v for k, v in base.items() if k != "elements"}
             model["textures"] = {a: (f"{NS}:item/elemental/native/{v.removeprefix('elementshot:item/')}"
                                      if not v.startswith("#") else v) for a, v in base["textures"].items()}
-            model["elements"] = nf.orbit(base, part, f, copies)
+            model["elements"] = nf.orbit(base, part, f)
             emit_model(root, f"elemental/wind/{part}/f{f}", model)
 
 

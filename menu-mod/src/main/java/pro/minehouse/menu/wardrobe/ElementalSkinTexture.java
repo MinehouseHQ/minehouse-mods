@@ -102,11 +102,30 @@ public final class ElementalSkinTexture {
             NativeImage image = entry.texture.getPixels();
             for (int i = 0; i < mask.length; i++) if (mask[i] != 0) {
                 image.setPixel(i % 64, i / 64, ElementalSkinPulse.color(entry.base[i], mask[i], key.magma(), phase));
+                // An opaque second layer hides the stroke underneath: carry the same light across it.
+                int over = overlayOf(i % 64, i / 64);
+                if (over >= 0 && entry.base[over] >>> 24 == 255) {
+                    image.setPixel(over % 64, over / 64, ElementalSkinPulse.color(entry.base[over], mask[i], key.magma(), phase));
+                }
             }
             entry.texture.upload();
             entry.phase = phase;
         }
         state.skin = new PlayerSkin(entry.asset, skin.cape(), skin.elytra(), skin.model(), skin.secure());
+    }
+
+    /** Index of the second-layer pixel over base-layer pixel (x, y), or -1. Limb layouts of a 64x64 skin. */
+    static int overlayOf(int x, int y) {
+        int dx, dy;
+        if (y < 16 && x < 32) { dx = 32; dy = 0; }                       // head
+        else if (y >= 16 && y < 32 && x >= 16 && x < 40) { dx = 0; dy = 16; } // body
+        else if (y >= 16 && y < 32 && x < 16) { dx = 0; dy = 16; }            // right leg
+        else if (y >= 16 && y < 32 && x >= 40) { dx = 0; dy = 16; }           // right arm
+        else if (y >= 48 && x >= 16 && x < 32) { dx = -16; dy = 0; }          // left leg
+        else if (y >= 48 && x >= 32 && x < 48) { dx = 16; dy = 0; }           // left arm
+        else return -1;
+        int nx = x + dx, ny = y + dy;
+        return nx < 0 || nx >= 64 || ny < 0 || ny >= 64 ? -1 : ny * 64 + nx;
     }
 
     private static Entry create(Object revision, NativeImage image) {

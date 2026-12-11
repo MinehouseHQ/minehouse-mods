@@ -21,16 +21,27 @@ public final class PunchyHandCompat {
 	private static final String API = "punchy.api.PunchyApi";
 	private static final String ID = "minehouse-client";
 	private static LegacyArms legacyArms;
+	private static boolean punchyPresent;
+	private static int framesWithoutDraw;
+	private static boolean silenceReported;
 	private static volatile boolean drawFailed;
+	private static volatile boolean seenDraw;
 
 	private PunchyHandCompat() {}
 
 	static void init() {
 		var mod = FabricLoader.getInstance().getModContainer("punchy").orElse(null);
 		if (mod == null) return;
+		punchyPresent = true;
+		String version = mod.getMetadata().getVersion().getFriendlyString();
+		MinehouseMenu.LOG.info("Punchy {} found, connecting elemental hand overlays", version);
 		try {
 			Class<?> api = Class.forName(API);
-			if (!Boolean.TRUE.equals(api.getMethod("supports", String.class).invoke(null, "draw_on_arm"))) return;
+			if (!Boolean.TRUE.equals(api.getMethod("supports", String.class).invoke(null, "draw_on_arm"))) {
+				MinehouseMenu.LOG.warn("Punchy {} has no draw_on_arm support; trying its arm renderer directly", version);
+				initLegacy();
+				return;
+			}
 			Class<?> event = Class.forName(API + "$ArmDraw");
 			Class<?> handler = Class.forName(API + "$ArmDrawHandler");
 			var draw = new DrawAccess(getter(event, "player", Object.class), getter(event, "leftArm", boolean.class),
@@ -49,12 +60,8 @@ public final class PunchyHandCompat {
 			api.getMethod("drawOnArm", String.class, handler).invoke(null, ID, listener);
 			MinehouseMenu.LOG.info("Enabled Punchy hand overlays for elemental wardrobe items");
 		} catch (ClassNotFoundException e) {
-			String version = mod.getMetadata().getVersion().getFriendlyString();
-			if (API.equals(e.getMessage()) && (version.equals("3.0") || version.equals("2.8g"))) {
-				initLegacy();
-			} else {
-				MinehouseMenu.LOG.warn("Could not enable optional Punchy hand overlays", e);
-			}
+			MinehouseMenu.LOG.warn("Punchy {} has no PunchyApi ({}); trying its arm renderer directly", version, e.getMessage());
+			initLegacy();
 		} catch (ReflectiveOperationException | LinkageError e) {
 			MinehouseMenu.LOG.warn("Could not enable optional Punchy hand overlays", e);
 		}
@@ -69,6 +76,20 @@ public final class PunchyHandCompat {
 			MinehouseMenu.LOG.info("Enabled legacy Punchy hand overlays for elemental wardrobe items");
 		} catch (ReflectiveOperationException | LinkageError e) {
 			MinehouseMenu.LOG.warn("Could not enable legacy Punchy hand overlays", e);
+		}
+	}
+
+	/** Called once per first-person frame: says so in the log when Punchy is present but never asks us to draw. */
+	public static void frame(boolean elementalWorn) {
+		if (!punchyPresent || silenceReported || !elementalWorn) return;
+		if (seenDraw || legacyArms != null) {
+			framesWithoutDraw = 0;
+			return;
+		}
+		if (++framesWithoutDraw == 600) {
+			silenceReported = true;
+			MinehouseMenu.LOG.warn("Punchy is installed and an elemental belt is worn, but Punchy never asked for an arm overlay "
+					+ "in 600 first-person frames (API connected: {}). Send this line with Punchy's version.", !drawFailed);
 		}
 	}
 

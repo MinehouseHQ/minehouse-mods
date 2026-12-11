@@ -77,7 +77,7 @@ class ElementalModelCodecTest {
                     "right_leg", "left_leg", "step"));
             if (kind.equals("wind")) parts.addAll(List.of("body", "body_wide"));
             for (String part : parts) {
-                for (int frame = 0; frame < (part.equals("step") ? 12 : 48); frame++) {
+                for (int frame = 0; frame < (part.equals("step") ? 36 : kind.equals("wind") ? 60 : 96); frame++) {
                     String key = "elemental/" + kind + "/" + part + "/f" + frame;
                     try (var item = resource("items/" + key + ".json"); var mesh = resource("models/" + key + ".json")) {
                         var selector = StrictJsonParser.parse(item);

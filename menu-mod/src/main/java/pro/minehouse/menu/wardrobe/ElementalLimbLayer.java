@@ -35,9 +35,11 @@ final class ElementalLimbLayer extends RenderLayer<AvatarRenderState, PlayerMode
 	static final RenderStateDataKey<List<LimbModel>> MODELS = RenderStateDataKey.create(() -> "minehouse:elemental_limbs");
 	private static final String MANTIS = "mantis";
 	private static final int FRAMES = 96;
-	// Magma and Wind: a 16-tick loop baked at 3 samples per tick (tools/native_frames.py).
-	static final int NATIVE_LOOP_TICKS = 16;
-	static final int NATIVE_FRAMES = NATIVE_LOOP_TICKS * 3;
+	// tools/native_frames.py: Magma cross-fades for 48 ticks at 2 frames per tick; Wind's wisps repeat
+	// every 20 ticks at 3 frames per tick (three equal copies, one full turn takes 60 ticks).
+	private static int nativeTicks(String kind) { return "wind".equals(kind) ? 20 : 48; }
+	private static int nativeSamples(String kind) { return "wind".equals(kind) ? 3 : 2; }
+	static int nativeFrames(String kind) { return nativeTicks(kind) * nativeSamples(kind); }
 	private static final int SMOOTH_SAMPLES_PER_TICK = 3;
 	// Plain baked cuboid models are immutable and their identities are replaced on pack reload.
 	private static final WeakHashMap<CuboidItemModelWrapper, ItemStackRenderState> reflected = new WeakHashMap<>();
@@ -82,7 +84,8 @@ final class ElementalLimbLayer extends RenderLayer<AvatarRenderState, PlayerMode
 
 	static int renderFrame(String kind, long tick, float partial) {
 		if (nativeMount(kind)) {
-			return Math.floorMod(tick, NATIVE_LOOP_TICKS) * 3 + Math.clamp((int) (partial * 3), 0, 2);
+			int samples = nativeSamples(kind);
+			return Math.floorMod(tick, nativeTicks(kind)) * samples + Math.clamp((int) (partial * samples), 0, samples - 1);
 		}
 		return frameAtTick(kind, loopFrame(tick), partial);
 	}
@@ -96,7 +99,7 @@ final class ElementalLimbLayer extends RenderLayer<AvatarRenderState, PlayerMode
 			Function<Identifier, ItemStackRenderState> bake) {
 		boolean mantis = MANTIS.equals(kind);
 		if (mantis) frame = 0;
-		else if (frame < 0 || frame >= (nativeMount(kind) ? NATIVE_FRAMES : FRAMES * samplesPerTick(kind))) return null;
+		else if (frame < 0 || frame >= (nativeMount(kind) ? nativeFrames(kind) : FRAMES * samplesPerTick(kind))) return null;
 		var limbs = mantis ? Limb.ARMS : "wind".equals(kind) ? Limb.WITH_BODY : Limb.LIMBS;
 		var models = new ArrayList<LimbModel>(limbs.length);
 		for (Limb limb : limbs) {

@@ -205,7 +205,7 @@ class ElementalFootfallTest {
 	}
 
 	@Test
-	void nativeTreadsUseAllTwelvePosesAndExpireInFourteenTicks() {
+	void nativeTreadsUseAllPosesAndExpireAfterTheirLifetime() {
 		for (String kind : List.of("magma", "wind")) {
 			var trail = new ElementalFootfalls<Integer>();
 			var world = new Object();
@@ -216,7 +216,7 @@ class ElementalFootfallTest {
 			}
 			var stamp = trail.stamps().getFirst();
 			var frames = new java.util.HashSet<Integer>();
-			for (int age = 0; age < 14; age++) {
+			for (int age = 0; age < ElementalFootfalls.NATIVE_TREAD_TICKS; age++) {
 				assertEquals(List.of(stamp), trail.stamps());
 				frames.add(ElementalTrailRenderer.stepFrame(kind, age, 0));
 				assertEquals(age, trail.frame(stamp));
@@ -224,7 +224,7 @@ class ElementalFootfallTest {
 				trail.sample(1, kind, point(.65, 0), false, FLAT);
 				trail.end();
 			}
-			assertEquals(java.util.Set.copyOf(java.util.stream.IntStream.range(0, 12).boxed().toList()), frames);
+			assertEquals(java.util.Set.copyOf(java.util.stream.IntStream.range(0, 36).boxed().toList()), frames);
 			assertTrue(trail.stamps().isEmpty());
 		}
 	}

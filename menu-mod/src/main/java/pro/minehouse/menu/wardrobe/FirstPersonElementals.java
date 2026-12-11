@@ -34,6 +34,11 @@ public final class FirstPersonElementals {
 
 	private FirstPersonElementals() {}
 
+	/** Whether any elemental belt is worn right now (public for the hand mixin). */
+	public static boolean worn() {
+		return equipped(WardrobeNet.state) != null;
+	}
+
 	static String equipped(WardrobeNet.State state) {
 		if (state == null) return null;
 		return switch (state.worn().get("belt")) {

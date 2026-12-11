@@ -11,7 +11,7 @@ import net.minecraft.world.phys.Vec3;
 final class ElementalFootfalls<T> {
 	static final int LAST_FRAME = 36; // Inclusive endpoint of the baked once clip, at 20 fps.
 	static final int MAX_STAMPS = 96;
-	static final int NATIVE_TREAD_TICKS = 14; // 0.7 s, matching the short demo treads.
+	static final int NATIVE_TREAD_TICKS = 36; // 1.8 s, see tools/native_frames.py (TREAD_TICKS).
 	private static final double STRIDE = 0.65;
 	private static final double HALF_STANCE = 0.13;
 	private static final double GROUND_LIFT = 0.01;

@@ -9,9 +9,13 @@ import math
 import struct
 import zlib
 
-FRAMES = 48          # 16 ticks x 3 samples
-KEYS = 8             # imported keyframes, 6 frames apart
-PER_KEY = FRAMES // KEYS
+# Magma: 8 imported keyframes cross-fade over 48 ticks, 2 frames per tick.
+MAGMA_TICKS, MAGMA_SAMPLES = 48, 2
+MAGMA_FRAMES = MAGMA_TICKS * MAGMA_SAMPLES
+# Wind: the wisps make one turn in 60 ticks. Three copies 120 degrees apart repeat every 20 ticks,
+# so only that third of a turn is baked (3 frames per tick) and it loops seamlessly.
+WIND_TICKS, WIND_SAMPLES, WIND_COPIES, WIND_TURN_TICKS = 20, 3, 3, 60
+WIND_FRAMES = WIND_TICKS * WIND_SAMPLES
 GLOW_LUMA = 135      # lava pixels at least this bright also draw full-bright
 JACKET = .25         # vanilla second layer inflate, in pixels
 
@@ -26,6 +30,11 @@ LIMBS = {
 # Only the outward side of arms/legs and both sides of the torso: the inner panels already clear it.
 CLEAR = .22
 BODY_CLEAR = .4
+# The inner side (toward the torso / the other leg) sat only .03-.05 px off the second layer: z-fighting.
+INNER_CLEAR = {"arm": .08, "leg": .05}
+# Bottom of the limb in item space and how far the art reaches below it, past the second layer's .25.
+BOTTOM = {"arm": -2.0, "leg": -4.0}
+BOTTOM_EXTRA = .3
 
 
 # ---------- PNG ----------
@@ -108,12 +117,12 @@ def glow_of(px):
     return [[p if p[3] and luma(p) >= GLOW_LUMA else (0, 0, 0, 0) for p in row] for row in px]
 
 
-def atlas_frames(keys):
-    """48 atlases for a loop of len(keys) keyframes."""
+def atlas_frames(keys, count=MAGMA_FRAMES):
+    """`count` atlases for a loop through all keyframes, ending one step before the first."""
     frames = []
-    for f in range(FRAMES):
-        k, w = divmod(f, PER_KEY)
-        frames.append(blend(keys[k % len(keys)], keys[(k + 1) % len(keys)], w / PER_KEY))
+    for f in range(count):
+        k, w = divmod(f * len(keys), count)
+        frames.append(blend(keys[k % len(keys)], keys[(k + 1) % len(keys)], w / count))
     return frames
 
 
@@ -137,12 +146,13 @@ def clear_model(model, part):
     cx, _, _ = LIMBS[part]
     body = part.startswith("body")
     neg = pos = BODY_CLEAR if body else CLEAR
+    kind = "leg" if part.endswith("leg") else "arm"
     if not body:
         inner_is_pos = part.startswith("right")
         if inner_is_pos:
-            pos = 0
+            pos = INNER_CLEAR[kind]
         else:
-            neg = 0
+            neg = INNER_CLEAR[kind]
     out = copy.deepcopy(model)
     for el in out["elements"]:
         for axis, c, dn, dp in ((0, cx, neg, pos), (2, 8.0, CLEAR if not body else BODY_CLEAR, CLEAR if not body else BODY_CLEAR)):
@@ -154,6 +164,9 @@ def clear_model(model, part):
             else:
                 lo, hi = lo + dp, hi + dp
             el["from"][axis], el["to"][axis] = round(lo, 4), round(hi, 4)
+        # Faces lying in the limb's end plane z-fought with the arm itself: reach below it.
+        if not body and el["from"][1] <= BOTTOM[kind] + .03:
+            el["from"][1] = round(el["from"][1] - BOTTOM_EXTRA, 4)
     return out
 
 
@@ -172,14 +185,14 @@ def with_glow(model, glow_key, expand=.01):
     return out
 
 
-def sparks(part, frame, count=3):
+def sparks(part, frame, count=3, frames=MAGMA_FRAMES):
     """Small embers lifting off the cuff. Seamless: size is zero at both ends of each lifetime."""
     cx, hw, hd = LIMBS[part]
     leg = part.endswith("leg")
     base = -2.5 if leg else -1.0
     out = []
     for i in range(count):
-        phase = (frame / FRAMES + i / count) % 1.0
+        phase = (frame / frames + i / count) % 1.0
         size = .55 * math.sin(math.pi * phase) ** .8
         if size < .12:
             continue
@@ -213,34 +226,197 @@ def _tangent(t, hx, hz):
     return math.atan2(z1 - z0, x1 - x0)
 
 
-def orbit(model, part, frame, copies):
-    """Wisps circle the limb on a rounded rectangle: seamless, always outside the second layer."""
+def orbit(model, part, frame, copies=WIND_COPIES):
+    """Wisps circle the limb on a rounded rectangle: seamless, always outside the second layer.
+
+    Two bands: the authored wisps turn one way; a smaller, higher band (half of them) turns back.
+    Both repeat every WIND_FRAMES because each band has `copies` equal copies around the limb.
+    """
     cx, hw, hd = LIMBS[part]
-    hx, hz = hw + JACKET + (BODY_CLEAR if part.startswith("body") else CLEAR) + .05, \
-        hd + JACKET + (BODY_CLEAR if part.startswith("body") else CLEAR) + .05
+    body = part.startswith("body")
+    pad = JACKET + (BODY_CLEAR if body else CLEAR) + .05
+    hx, hz = hw + pad, hd + pad
+    turn = math.tau * frame / (WIND_TURN_TICKS * WIND_SAMPLES)
     out = []
-    for copy_i in range(copies):
-        shift = math.tau * copy_i / copies
-        for j, el in enumerate(model["elements"]):
-            fx, fy, fz = el["from"]
-            tx, ty, tz = el["to"]
-            mx, my, mz = (fx + tx) / 2, (fy + ty) / 2, (fz + tz) / 2
-            dx, dz = mx - cx, mz - 8.0
-            rho = ((abs(dx) / hx) ** N + (abs(dz) / hz) ** N) ** (1 / N) or 1.0
-            rho = max(rho, 1.0) + .03 * (j % 4)
-            u, v = dx / (rho * hx), dz / (rho * hz)
-            t0 = math.atan2(math.copysign(abs(v) ** (N / 2), v), math.copysign(abs(u) ** (N / 2), u))
-            t = t0 + shift + math.tau * frame / FRAMES
-            ox, oz = _squircle(t, hx * rho, hz * rho)
-            bob = .3 * math.sin(math.tau * (frame / FRAMES + (mx * 7 + mz * 3) % 1.0))
-            yaw = -(_tangent(t, hx, hz) - _tangent(t0, hx, hz))
-            nx, ny, nz = cx + ox, my + bob, 8.0 + oz
-            hx2, hy2, hz2 = (tx - fx) / 2, (ty - fy) / 2, (tz - fz) / 2
-            new = copy.deepcopy(el)
-            new["from"] = [round(nx - hx2, 4), round(ny - hy2, 4), round(nz - hz2, 4)]
-            new["to"] = [round(nx + hx2, 4), round(ny + hy2, 4), round(nz + hz2, 4)]
-            if abs(yaw) > 1e-6:
-                new["rotation"] = {"origin": [round(nx, 4), round(ny, 4), round(nz, 4)],
-                                   "x": 0, "y": round(math.degrees(yaw), 3), "z": 0}
-            out.append(new)
+    for band, (spin, size, lift, step) in enumerate(((1, 1.25, 0.0, 1), (-1, .85, 3.0 if not body else 2.5, 2))):
+        for copy_i in range(copies):
+            shift = math.tau * copy_i / copies + (.9 if band else 0)
+            for j, el in enumerate(model["elements"]):
+                if j % step:
+                    continue
+                fx, fy, fz = el["from"]
+                tx, ty, tz = el["to"]
+                mx, my, mz = (fx + tx) / 2, (fy + ty) / 2, (fz + tz) / 2
+                dx, dz = mx - cx, mz - 8.0
+                rho = ((abs(dx) / hx) ** N + (abs(dz) / hz) ** N) ** (1 / N) or 1.0
+                rho = max(rho, 1.0) + .03 * (j % 4) + (.06 if band else 0)
+                u, v = dx / (rho * hx), dz / (rho * hz)
+                t0 = math.atan2(math.copysign(abs(v) ** (N / 2), v), math.copysign(abs(u) ** (N / 2), u))
+                t = t0 + shift + spin * turn
+                ox, oz = _squircle(t, hx * rho, hz * rho)
+                bob = .35 * math.sin(math.tau * (frame / WIND_FRAMES + (mx * 7 + mz * 3) % 1.0))
+                yaw = -(_tangent(t, hx, hz) - _tangent(t0, hx, hz))
+                nx, ny, nz = cx + ox, my + bob + lift, 8.0 + oz
+                hx2, hy2, hz2 = size * (tx - fx) / 2, size * 1.2 * (ty - fy) / 2, size * (tz - fz) / 2
+                new = copy.deepcopy(el)
+                new["from"] = [round(nx - hx2, 4), round(ny - hy2, 4), round(nz - hz2, 4)]
+                new["to"] = [round(nx + hx2, 4), round(ny + hy2, 4), round(nz + hz2, 4)]
+                if abs(yaw) > 1e-6:
+                    new["rotation"] = {"origin": [round(nx, 4), round(ny, 4), round(nz, 4)],
+                                       "x": 0, "y": round(math.degrees(yaw), 3), "z": 0}
+                out.append(new)
     return out
+
+
+# ---------- Footprints ----------
+TREAD_TICKS = 36     # 1.8 s on the ground
+TREAD_FRAMES = 36    # one baked frame per tick, the renderer picks by age + partial tick
+_HEAT = ((255, 246, 190), (255, 190, 60), (230, 100, 25), (150, 45, 20), (80, 32, 24), (46, 32, 30))
+_BAYER = ((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))
+
+
+def _ramp(x):
+    """0 = molten white-yellow, 1 = cold basalt."""
+    x = min(max(x, 0.0), 1.0) * (len(_HEAT) - 1)
+    i = min(int(x), len(_HEAT) - 2)
+    w = x - i
+    return tuple(round(_HEAT[i][c] * (1 - w) + _HEAT[i + 1][c] * w) for c in range(3))
+
+
+def _noise(x, y, seed=0):
+    n = (x * 374761393 + y * 668265263 + seed * 1274126177) & 0xFFFFFFFF
+    n = ((n ^ (n >> 13)) * 1274126177) & 0xFFFFFFFF
+    return ((n ^ (n >> 16)) & 255) / 255.0
+
+
+def _foot_mask():
+    """16x16, +v (rows) = toe direction. Returns {(x, y)}: sole outline."""
+    cells = set()
+    for y in range(16):
+        for x in range(16):
+            ball = ((x - 7.5) / 4.1) ** 2 + ((y - 10.6) / 4.6) ** 2 <= 1
+            arch = 5 <= x <= 9.5 and 5.5 <= y <= 8
+            heel = ((x - 7.6) / 3.0) ** 2 + ((y - 3.2) / 3.0) ** 2 <= 1
+            toe = ((x - 5.0) / 1.3) ** 2 + ((y - 14.6) / 1.2) ** 2 <= 1 or ((x - 8.2) / 1.5) ** 2 + ((y - 14.9) / 1.2) ** 2 <= 1 \
+                or ((x - 11.0) / 1.2) ** 2 + ((y - 13.8) / 1.1) ** 2 <= 1
+            if ball or arch or heel or toe:
+                cells.add((x, y))
+    return cells
+
+
+_FOOT = _foot_mask()
+_CRACKS = {c for c in _FOOT if _noise(c[0], c[1], 3) > .72 or (c[0] + c[1] * 2) % 7 == 0 and _noise(c[0], c[1], 9) > .3}
+
+
+def magma_print(frame):
+    """16x16 RGBA of a scorched footprint that cools over TREAD_FRAMES (cutout: alpha 0 or 255)."""
+    t = frame / (TREAD_FRAMES - 1)
+    out = [[(0, 0, 0, 0)] * 16 for _ in range(16)]
+    for (x, y) in _FOOT:
+        edge = any((x + dx, y + dy) not in _FOOT for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+        rock = 26 + int(22 * _noise(x, y, 1))
+        base = (rock + 10, rock, rock - 4)
+        if (x, y) in _CRACKS or edge:
+            heat = t * 1.15 + (.12 if edge and (x, y) not in _CRACKS else 0) + .1 * _noise(x, y, 5)
+            col = _ramp(heat)
+        else:
+            glow = max(0.0, 1.0 - t * 2.2) * .35
+            col = tuple(round(base[i] + (_ramp(.25)[i] - base[i]) * glow) for i in range(3))
+        # fade out over the last quarter with an ordered dither, alpha stays binary
+        fade = max(0.0, (t - .72) / .28)
+        if fade and _BAYER[y % 4][x % 4] / 16.0 < fade:
+            continue
+        out[y][x] = col + (255,)
+    return out
+
+
+def magma_step(frame):
+    t = frame / (TREAD_FRAMES - 1)
+    face = {"up": {"uv": [0, 0, 16, 16], "texture": "#print"}}
+    elements = [{"from": [4, 8.02, 4], "to": [12, 8.07, 12], "shade": False, "faces": face}]
+    # a glowing copy for the hot phase
+    if t < .6:
+        elements.append({"from": [4, 8.03, 4], "to": [12, 8.08, 12], "shade": False, "light_emission": 15,
+                         "faces": {"up": {"uv": [0, 0, 16, 16], "texture": "#hot"}}})
+    # shock ring in the first moments
+    if frame < 8:
+        r = 1.5 + frame * .75
+        size = .7 * (1 - frame / 8)
+        for k in range(12):
+            a = math.tau * k / 12
+            x, z = 8 + r * math.cos(a), 8 + r * math.sin(a)
+            elements.append(_cube(x, 8.15 + .1 * frame, z, size, "spark"))
+    # embers thrown up and out
+    for k in range(7):
+        start = k * 2
+        age = frame - start
+        if age < 0 or age > 18:
+            continue
+        a = math.tau * (k * .382 + .1)
+        speed = .22 + .1 * _noise(k, 4, 2)
+        r = 1.0 + speed * age * 2.2
+        x, z = 8 + r * math.cos(a), 8 + r * math.sin(a)
+        y = 8.2 + .55 * age - .016 * age * age
+        elements.append(_cube(x, y, z, .55 * (1 - age / 18) ** .8, "spark"))
+    return {"textures": {"print": None, "hot": None, "spark": None, "particle": "#print"}, "elements": [e for e in elements if e]}
+
+
+def _cube(x, y, z, size, tex):
+    if size < .1:
+        return None
+    h = size / 2
+    face = {"uv": [0, 0, 8, 8], "texture": "#" + tex}
+    return {"from": [round(x - h, 4), round(y - h, 4), round(z - h, 4)], "to": [round(x + h, 4), round(y + h, 4), round(z + h, 4)],
+            "shade": False, "light_emission": 15, "faces": {n: dict(face) for n in ("north", "south", "east", "west", "up", "down")}}
+
+
+def gust_texture():
+    """8x8 pale gust tile: soft white core fading to blue-grey, with a bright upper edge."""
+    px = []
+    for y in range(8):
+        row = []
+        for x in range(8):
+            v = 1 - y / 9
+            row.append((round(150 + 105 * v), round(165 + 90 * v), round(195 + 60 * v), 255))
+        px.append(row)
+    return px
+
+
+def wind_step(frame):
+    t = frame / (TREAD_FRAMES - 1)
+    fade = (1 - t) ** .6
+    elements = []
+    # three expanding, rising rings of slabs, each turning its own way
+    for ring, (r0, lift, spin, count) in enumerate(((1.6, 3.0, 1, 8), (2.5, 5.0, -1, 10), (3.4, 7.0, 1, 12))):
+        r = r0 * (1 + 1.5 * t)
+        y = 8.25 + lift * t * (1 + ring * .25)
+        for k in range(count):
+            a = math.tau * k / count + spin * 2.4 * t + ring
+            x, z = 8 + r * math.cos(a), 8 + r * math.sin(a)
+            length, thick = (math.tau * r / count) * .8, .45 * fade
+            if thick < .12:
+                continue
+            h = .5 * fade
+            yaw = -math.degrees(a + math.pi / 2)
+            el = {"from": [round(x - length / 2, 4), round(y - h / 2, 4), round(z - thick / 2, 4)],
+                  "to": [round(x + length / 2, 4), round(y + h / 2, 4), round(z + thick / 2, 4)], "shade": False,
+                  "rotation": {"origin": [round(x, 4), round(y, 4), round(z, 4)], "x": 0, "y": round(yaw, 3), "z": 0},
+                  "faces": {n: {"uv": [0, 0, 8, 8], "texture": "#gust"} for n in ("north", "south", "east", "west", "up", "down")}}
+            elements.append(el)
+    # a twisting column in the middle
+    for k in range(9):
+        p = (k / 9 + t * .8) % 1.0
+        a = math.tau * (k * .37) + 5 * t
+        r = .9 + 1.4 * p
+        size = .8 * (1 - p) * fade
+        if size < .12:
+            continue
+        elements.append(_gust_cube(8 + r * math.cos(a), 8.3 + 9 * p, 8 + r * math.sin(a), size))
+    elements.append(_gust_cube(8, 8.1, 8, .12))  # never an empty model
+    return {"textures": {"gust": None, "particle": "#gust"}, "elements": elements}
+
+
+def _gust_cube(x, y, z, size):
+    h = size / 2
+    return {"from": [round(x - h, 4), round(y - h, 4), round(z - h, 4)], "to": [round(x + h, 4), round(y + h, 4), round(z + h, 4)],
+            "shade": False, "faces": {n: {"uv": [0, 0, 8, 8], "texture": "#gust"} for n in ("north", "south", "east", "west", "up", "down")}}

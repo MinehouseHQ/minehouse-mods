@@ -29,7 +29,7 @@ import net.minecraft.world.phys.Vec3;
 /** World-space footfalls and Wind particles; no extra entities, packets, or hand-render hooks. */
 final class ElementalTrailRenderer {
 	private static final double RANGE_SQUARED = 48 * 48;
-	private static final int NATIVE_TREAD_FRAMES = 12;
+	private static final int NATIVE_TREAD_FRAMES = 36;
 	private static final ElementalFootfalls<AbstractClientPlayer> TRAIL = new ElementalFootfalls<>();
 	private static final WindOrbit WIND = new WindOrbit();
 

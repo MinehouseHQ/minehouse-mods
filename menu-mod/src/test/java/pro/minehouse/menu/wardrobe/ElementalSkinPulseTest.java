@@ -22,13 +22,23 @@ class ElementalSkinPulseTest {
         }
     }
 
-    @Test void windHasASeparateFrontStrokeAboveTheRaisedSash() {
+    @Test void windRibbonsWrapEveryLimbAndLeaveTheFaceClean() {
         for (boolean slim : new boolean[]{false, true}) {
             byte[] mask = ElementalSkinPulse.mask(false, slim);
-            assertNotEquals(0, mask[22 + 64 * 22]);
-            assertNotEquals(0, mask[26 + 64 * 29]);
-            for (int x = 8; x < 16; x++) assertEquals(0, mask[x + 64 * 12], "preserve the eyes");
+            // Body: a ribbon crosses the edge between the right side (x 16..19) and the front (x 20..27).
+            boolean crosses = false;
+            for (int y = 20; y < 32; y++) crosses |= mask[19 + 64 * y] != 0 && mask[20 + 64 * y] != 0;
+            assertTrue(crosses, "ribbons continue across face edges");
+            for (int y = 8; y < 16; y++) for (int x = 8; x < 16; x++) assertEquals(0, mask[x + 64 * y], "head front stays clean");
         }
+    }
+
+    @Test void secondLayerPixelsMapBackToTheirBaseLimb() {
+        assertEquals(22 + 64 * 38, ElementalSkinTexture.overlayOf(22, 22));      // body
+        assertEquals(34 + 64 * 5, ElementalSkinTexture.overlayOf(2, 5));          // head
+        assertEquals(48 + 64 * 52, ElementalSkinTexture.overlayOf(32, 52));       // left arm
+        assertEquals(0 + 64 * 52, ElementalSkinTexture.overlayOf(16, 52));        // left leg
+        assertEquals(-1, ElementalSkinTexture.overlayOf(22, 39));                 // already the outer layer
     }
 
     @Test void colorTravelsGentlyAndDrawsOnlyOnTheAuthoredBaseMask() {

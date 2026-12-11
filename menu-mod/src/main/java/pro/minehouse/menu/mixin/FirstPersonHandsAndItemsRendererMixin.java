@@ -29,6 +29,7 @@ abstract class FirstPersonHandsAndItemsRendererMixin {
 	@WrapMethod(method = "submitHandsWithItems")
 	private void minehouse$legacyPunchyHands(float partialTick, PoseStack pose, SubmitNodeCollector nodes,
 			PlayerRenderState player, FirstPersonHandsAndItemsRenderState hands, Operation<Void> original) {
+		PunchyHandCompat.frame(pro.minehouse.menu.wardrobe.FirstPersonElementals.worn());
 		if (PetCarry.firstPerson()) {
 			minehouse$carryArms(pose, nodes, player, hands);
 			return;
