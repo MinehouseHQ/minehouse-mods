@@ -35,8 +35,9 @@ final class ElementalLimbLayer extends RenderLayer<AvatarRenderState, PlayerMode
 	static final RenderStateDataKey<List<LimbModel>> MODELS = RenderStateDataKey.create(() -> "minehouse:elemental_limbs");
 	private static final String MANTIS = "mantis";
 	private static final int FRAMES = 96;
-	private static final int NATIVE_FRAMES = 8;
-	private static final int NATIVE_TICKS_PER_FRAME = 2;
+	// Magma and Wind: a 16-tick loop baked at 3 samples per tick (tools/native_frames.py).
+	static final int NATIVE_LOOP_TICKS = 16;
+	static final int NATIVE_FRAMES = NATIVE_LOOP_TICKS * 3;
 	private static final int SMOOTH_SAMPLES_PER_TICK = 3;
 	// Plain baked cuboid models are immutable and their identities are replaced on pack reload.
 	private static final WeakHashMap<CuboidItemModelWrapper, ItemStackRenderState> reflected = new WeakHashMap<>();
@@ -80,7 +81,9 @@ final class ElementalLimbLayer extends RenderLayer<AvatarRenderState, PlayerMode
 	}
 
 	static int renderFrame(String kind, long tick, float partial) {
-		if (nativeMount(kind)) return Math.floorMod(tick, NATIVE_FRAMES * NATIVE_TICKS_PER_FRAME) / NATIVE_TICKS_PER_FRAME;
+		if (nativeMount(kind)) {
+			return Math.floorMod(tick, NATIVE_LOOP_TICKS) * 3 + Math.clamp((int) (partial * 3), 0, 2);
+		}
 		return frameAtTick(kind, loopFrame(tick), partial);
 	}
 
@@ -159,8 +162,7 @@ final class ElementalLimbLayer extends RenderLayer<AvatarRenderState, PlayerMode
 			if (!model.root().visible || !part.visible || part.skipDraw) continue;
 			poses.pushPose();
 			limbFrame(model, part, poses, attached.nativeMount());
-			// Legacy voxel-shell offsets are calibrated for the older geometry only.
-			if (!attached.nativeMount()) limb.fitSkin(model, poses, slim);
+			limb.fitSkin(model, poses, slim, attached.nativeMount());
 			attached.model().submit(poses, collector, light, OverlayTexture.NO_OVERLAY, state.outlineColor);
 			poses.popPose();
 		}
@@ -208,7 +210,7 @@ final class ElementalLimbLayer extends RenderLayer<AvatarRenderState, PlayerMode
 			};
 		}
 
-		void fitSkin(PlayerModel model, PoseStack poses, boolean slim) {
+		void fitSkin(PlayerModel model, PoseStack poses, boolean slim, boolean nativeArt) {
 			ModelPart shell = switch (this) {
 				case RIGHT_ARM -> model.rightSleeve;
 				case LEFT_ARM -> model.leftSleeve;
@@ -219,8 +221,8 @@ final class ElementalLimbLayer extends RenderLayer<AvatarRenderState, PlayerMode
 			if (shell == null) return;
 			HumanoidArm side = this == RIGHT_ARM || this == RIGHT_LEG ? HumanoidArm.RIGHT : HumanoidArm.LEFT;
 			float scale = ElementalSkinFit.activeScale(shell, false);
-			if (this == RIGHT_ARM || this == LEFT_ARM) ElementalSkinFit.arm(poses, side, slim, scale);
-			else ElementalSkinFit.leg(poses, side, scale);
+			if (this == RIGHT_ARM || this == LEFT_ARM) ElementalSkinFit.arm(poses, side, slim, scale, nativeArt);
+			else ElementalSkinFit.leg(poses, side, scale, nativeArt);
 		}
 	}
 }

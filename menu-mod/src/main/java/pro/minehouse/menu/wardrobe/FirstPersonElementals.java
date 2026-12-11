@@ -30,6 +30,7 @@ import pro.minehouse.menu.mixin.LayerRenderStateAccess;
 public final class FirstPersonElementals {
 	// Model identities change on a resource reload. Old bakes can be collected without a reload hook.
 	private static final WeakHashMap<ItemModel, ItemStackRenderState> reflectedFrames = new WeakHashMap<>();
+	private static final WeakHashMap<ItemModel, ItemStackRenderState> plainFrames = new WeakHashMap<>();
 
 	private FirstPersonElementals() {}
 
@@ -39,6 +40,8 @@ public final class FirstPersonElementals {
 			case "elemental_ember" -> "ember";
 			case "elemental_rime" -> "rime";
 			case "elemental_end" -> "end";
+			case "elemental_magma" -> "magma";
+			case "elemental_wind" -> "wind";
 			case null, default -> null;
 		};
 	}
@@ -50,17 +53,17 @@ public final class FirstPersonElementals {
 	static Identifier modelId(String kind, HumanoidArm arm, PlayerModelType width, long gameTick, float partial) {
 		String part = arm == HumanoidArm.RIGHT ? "right_arm" : "left_arm";
 		String suffix = width == PlayerModelType.WIDE ? "_wide" : "";
-		String variant = "ember".equals(kind) ? "ember/first_person" : kind;
+		String variant = "ember".equals(kind) ? "ember/first_person" : kind; // Magma/Wind use their world models
 		return Identifier.fromNamespaceAndPath("minehouse-menu", "elemental/" + variant + "/" + part + suffix + "/f" + ElementalLimbLayer.renderFrame(kind, gameTick, partial));
 	}
 
-	/** Overlay only on the vanilla empty hand. Check both snapshots to cover the swap animation. */
+	/**
+	 * Overlay on every arm the vanilla hand pass actually draws: the empty main hand (also while the
+	 * other hand holds something, or during the swap animation) and the map hands.
+	 */
 	public static void skinArm(Minecraft mc, PlayerRenderState player, HumanoidArm arm,
 			PoseStack pose, SubmitNodeCollector nodes, int light) {
-		var hands = player.firstPersonHandsAndItems;
-		if (mc.player == null || !mc.player.getMainHandItem().isEmpty() || !mc.player.getOffhandItem().isEmpty()
-				|| hands.mainHandItem == null || !hands.mainHandItem.isEmpty()
-				|| hands.offHandItem == null || !hands.offHandItem.isEmpty()) return;
+		if (mc.player == null) return;
 		AvatarRenderState avatar = player.avatarRenderState;
 		if (avatar == null || avatar.id != mc.player.getId() || avatar.isInvisible || avatar.isSpectator || avatar.skin == null) return;
 		PlayerModel model = mc.getEntityRenderDispatcher().getRenderer(avatar).getModel();
@@ -75,19 +78,21 @@ public final class FirstPersonElementals {
 				|| wearer.isSpectator() || wearer.isInvisible() || !part.visible || part.skipDraw) return;
 		String kind = equipped(WardrobeNet.state);
 		if (kind == null) return;
+		boolean nativeArt = ElementalLimbLayer.nativeMount(kind);
 		ItemStackRenderState frame = frame(mc, modelId(kind, arm, width, wearer.level().getGameTime(),
-				mc.getDeltaTracker().getGameTimeDeltaPartialTick(false)));
+				mc.getDeltaTracker().getGameTimeDeltaPartialTick(false)), nativeArt);
 		if (frame == null) return;
 		pose.pushPose();
 		try {
 			// ModelPart is the renderer's source of truth; Punchy applies extra animated
 			// matrices here that are not present in the plain PartPose fields.
 			part.translateAndRotate(pose);
-			pose.scale(1, -1, 1);
+			// Magma/Wind art faces +Z: a second flip keeps the winding (see ElementalLimbLayer.limbFrame).
+			pose.scale(1, -1, nativeArt ? -1 : 1);
 			String sleeve = arm == HumanoidArm.RIGHT ? "right_sleeve" : "left_sleeve";
 			if (part.hasChild(sleeve)) {
 				float scale = ElementalSkinFit.activeScale(part.getChild(sleeve), true);
-				ElementalSkinFit.arm(pose, arm, width == PlayerModelType.SLIM, scale);
+				ElementalSkinFit.arm(pose, arm, width == PlayerModelType.SLIM, scale, nativeArt);
 			}
 			frame.submit(pose, nodes, light, overlay, 0);
 		} finally {
@@ -101,10 +106,10 @@ public final class FirstPersonElementals {
 		pose.scale(part.xScale(), -part.yScale(), part.zScale());
 	}
 
-	private static ItemStackRenderState frame(Minecraft mc, Identifier id) {
+	private static ItemStackRenderState frame(Minecraft mc, Identifier id, boolean nativeArt) {
 		// Only plain cuboid assets are supported. Missing models and deliberate empty frames draw nothing.
 		if (!(mc.getModelManager().getItemModel(id) instanceof CuboidItemModelWrapper model)) return null;
-		return reflectedFrames.computeIfAbsent(model, key -> {
+		return (nativeArt ? plainFrames : reflectedFrames).computeIfAbsent(model, key -> {
 			var out = new ItemStackRenderState();
 			var access = (ItemStackRenderStateAccess) out;
 			access.minehouse$displayContext(ItemDisplayContext.FIXED);

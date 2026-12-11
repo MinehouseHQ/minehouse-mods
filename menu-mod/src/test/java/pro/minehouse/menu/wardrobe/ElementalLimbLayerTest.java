@@ -145,8 +145,9 @@ class ElementalLimbLayerTest {
 			for (boolean slim : new boolean[] {true, false}) {
 				var ids = new ArrayList<Identifier>();
 				int frame = ElementalLimbLayer.renderFrame(kind, 15, .99f);
-				assertEquals(7, frame);
+				assertEquals(47, frame);
 				assertEquals(0, ElementalLimbLayer.renderFrame(kind, 16, 0));
+				assertEquals(4, ElementalLimbLayer.renderFrame(kind, 1, .4f));
 				var models = ElementalLimbLayer.resolve(kind, slim, frame, id -> {
 					ids.add(id);
 					var out = new ItemStackRenderState();
@@ -157,7 +158,7 @@ class ElementalLimbLayerTest {
 				String suffix = slim ? "" : "_wide";
 				var parts = new ArrayList<>(List.of("right_arm" + suffix, "left_arm" + suffix, "right_leg", "left_leg"));
 				if (kind.equals("wind")) parts.add("body" + suffix);
-				assertEquals(parts.stream().map(part -> Identifier.parse("minehouse-menu:elemental/" + kind + "/" + part + "/f7")).toList(), ids);
+				assertEquals(parts.stream().map(part -> Identifier.parse("minehouse-menu:elemental/" + kind + "/" + part + "/f47")).toList(), ids);
 			}
 		}
 	}

@@ -25,31 +25,46 @@ final class ElementalSkinFit {
 		return access == null ? 0 : access.scale(shell, firstPerson);
 	}
 
+	// Magma and Wind art stands NATIVE_CLEAR pixels further from the limb on the outer sides (the inner
+	// panels already clear the second layer), so the fit starts from those extents.
+	static final float NATIVE_CLEAR = .22f;
+
 	static void arm(PoseStack pose, HumanoidArm side, boolean slim, float voxelScale) {
+		arm(pose, side, slim, voxelScale, false);
+	}
+
+	static void arm(PoseStack pose, HumanoidArm side, boolean slim, float voxelScale, boolean nativeArt) {
 		if (!(voxelScale > 0)) return;
 		float halfWidth = slim ? 1.5f : 2f;
 		float offset = slim ? .499f : .998f; // 3D Skin Layers OffsetProvider, relative to the arm pivot
-		float outside = slim ? 2.28f : 3.28f;
+		float outside = (slim ? 2.28f : 3.28f) + (nativeArt ? NATIVE_CLEAR : 0);
 		fit(pose, side, outside, ARM_IN,
 				Math.max(0, (halfWidth + offset) * voxelScale + CLEARANCE - outside),
-				Math.max(0, (halfWidth - offset) * voxelScale + CLEARANCE - ARM_IN), voxelScale);
+				Math.max(0, (halfWidth - offset) * voxelScale + CLEARANCE - ARM_IN), voxelScale,
+				DEPTH + (nativeArt ? NATIVE_CLEAR : 0));
 	}
 
 	static void leg(PoseStack pose, HumanoidArm side, float voxelScale) {
+		leg(pose, side, voxelScale, false);
+	}
+
+	static void leg(PoseStack pose, HumanoidArm side, float voxelScale, boolean nativeArt) {
 		if (!(voxelScale > 0)) return;
 		// The centered voxel pants already overlap at rest at the default scale. Fit both faces
 		// in leg-local space so the inward panel clears its own pants as the legs separate in motion.
 		float pants = 2 * voxelScale + CLEARANCE;
-		fit(pose, side, LEG_OUT, LEG_IN, Math.max(0, pants - LEG_OUT), Math.max(0, pants - LEG_IN), voxelScale);
+		float out = LEG_OUT + (nativeArt ? NATIVE_CLEAR : 0), in = nativeArt ? 2.3f : LEG_IN;
+		fit(pose, side, out, in, Math.max(0, pants - out), Math.max(0, pants - in), voxelScale,
+				DEPTH + (nativeArt ? NATIVE_CLEAR : 0));
 	}
 
 	private static void fit(PoseStack pose, HumanoidArm side, float outside, float inside,
-			float extraOutside, float extraInside, float voxelScale) {
+			float extraOutside, float extraInside, float voxelScale, float depth) {
 		float sign = side == HumanoidArm.RIGHT ? -1 : 1;
 		float extraWidth = (extraOutside + extraInside) / (outside + inside);
 		// Anchor each side independently around the actual limb pivot. Do not move the wrist or soles along Y.
 		pose.translate(sign * (extraOutside - outside * extraWidth) / 16, 0, 0);
-		pose.scale(1 + extraWidth, 1, Math.max(1, (2 * voxelScale + CLEARANCE) / DEPTH));
+		pose.scale(1 + extraWidth, 1, Math.max(1, (2 * voxelScale + CLEARANCE) / depth));
 	}
 
 	private static final class SkinLayers {

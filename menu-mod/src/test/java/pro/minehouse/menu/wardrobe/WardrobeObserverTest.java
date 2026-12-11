@@ -252,8 +252,8 @@ class WardrobeObserverTest {
 					return out;
 				});
 		String prefix = "minehouse-menu:elemental/" + kind + "/";
-		assertTrue(ids.contains(Identifier.parse(prefix + "right_leg/f7")));
-		assertTrue(ids.contains(Identifier.parse(prefix + "left_leg/f7")));
+		assertTrue(ids.contains(Identifier.parse(prefix + "right_leg/f45")));
+		assertTrue(ids.contains(Identifier.parse(prefix + "left_leg/f45")));
 		assertEquals(size, state.getData(ElementalLimbLayer.MODELS).size());
 		assertNull(state.stack(WardrobeSelf.BELT));
 		assertFalse(WardrobeSelf.hidesLegs(state));

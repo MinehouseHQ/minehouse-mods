@@ -2,12 +2,17 @@
 """Import the corrected elementshot export into menu-mod, or bake that local input."""
 import argparse
 import json
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import native_frames as nf
 
 NS = "minehouse-menu"
 SOURCE = Path(__file__).resolve().parents[1] / "models/elemental-native"
 FRAMES = 8
 TREADS = 12
+LOOP = nf.FRAMES
 
 
 def inventory():
@@ -80,23 +85,69 @@ def write_json(path, value):
 def bake(source, resources):
     root = resources / "assets" / NS
     models = json.loads((source / "poses.json").read_bytes())
+    tex_dir = root / "textures/item/elemental/native"
+    tex_dir.mkdir(parents=True, exist_ok=True)
+    # Treads (footprints) keep their own 12 imported frames.
     referenced = set()
     for stem, variant in inventory():
         key = f"elemental/{variant}"
         model = models[stem]
         validate(model, key)
+        if variant.endswith(tuple(f"/f{i}" for i in range(FRAMES))) and "/step/" not in variant:
+            continue
         for alias, texture in model["textures"].items():
             if texture.startswith("#"):
                 continue
             atlas = texture.removeprefix("elementshot:item/")
             referenced.add(atlas)
             model["textures"][alias] = f"{NS}:item/elemental/native/{atlas}"
-        write_json(root / f"models/{key}.json", model)
-        write_json(root / f"items/{key}.json", {"model": {"type": "minecraft:model", "model": f"{NS}:{key}"}})
+        emit_model(root, key, model)
     for atlas in sorted(referenced):
-        png = root / f"textures/item/elemental/native/{atlas}.png"
-        png.parent.mkdir(parents=True, exist_ok=True)
-        png.write_bytes((source / f"{atlas}.png").read_bytes())
+        (tex_dir / f"{atlas}.png").write_bytes((source / f"{atlas}.png").read_bytes())
+    bake_loops(source, models, root, tex_dir)
+
+
+def emit_model(root, key, model):
+    write_json(root / f"models/{key}.json", model)
+    write_json(root / f"items/{key}.json", {"model": {"type": "minecraft:model", "model": f"{NS}:{key}"}})
+
+
+def bake_loops(source, models, root, tex_dir):
+    """Smooth loops: Magma cross-fades its atlases and glows, Wind's wisps circle the limb."""
+    keys = []
+    for k in range(FRAMES):
+        _, _, px = nf.read_png((source / f"edge_{k}.png").read_bytes())
+        keys.append(px)
+    atlases = nf.atlas_frames(keys)
+    for f, px in enumerate(atlases):
+        (tex_dir / f"magma_{f}.png").write_bytes(nf.write_png(128, 128, px))
+        (tex_dir / f"magma_glow_{f}.png").write_bytes(nf.write_png(128, 128, nf.glow_of(px)))
+    (tex_dir / "spark.png").write_bytes(nf.write_png(8, 8, nf.spark_texture()))
+    parts = (("right_arm", "ra", 3), ("left_arm", "la", 3), ("right_arm_wide", "ra", 4), ("left_arm_wide", "la", 4),
+             ("right_leg", "rl", 4), ("left_leg", "ll", 4))
+    for part, short, width in parts:
+        base = models[f"edge_{width}_{short}_0"]
+        cleared = nf.clear_model(base, part)
+        for f in range(nf.FRAMES):
+            model = nf.with_glow(cleared, "glow")
+            model["textures"] = {"edge": f"{NS}:item/elemental/native/magma_{f}",
+                                 "glow": f"{NS}:item/elemental/native/magma_glow_{f}",
+                                 "spark": f"{NS}:item/elemental/native/spark", "particle": "#edge"}
+            model["elements"] += nf.sparks(part, f)
+            emit_model(root, f"elemental/magma/{part}/f{f}", model)
+    (tex_dir / "wind_edges.png").write_bytes((source / "wind_edges.png").read_bytes())
+    (tex_dir / "relief.png").write_bytes((source / "relief.png").read_bytes())
+    wind_parts = parts + (("body", "body", 3), ("body_wide", "body", 4))
+    for part, short, width in wind_parts:
+        stem = f"relief_1_{width}_body_0" if short == "body" else f"windedge_{width}_{short}_0"
+        base = models[stem]
+        copies = 2
+        for f in range(nf.FRAMES):
+            model = {k: v for k, v in base.items() if k != "elements"}
+            model["textures"] = {a: (f"{NS}:item/elemental/native/{v.removeprefix('elementshot:item/')}"
+                                     if not v.startswith("#") else v) for a, v in base["textures"].items()}
+            model["elements"] = nf.orbit(base, part, f, copies)
+            emit_model(root, f"elemental/wind/{part}/f{f}", model)
 
 
 if __name__ == "__main__":

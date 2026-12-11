@@ -21,6 +21,7 @@ public final class PunchyHandCompat {
 	private static final String API = "punchy.api.PunchyApi";
 	private static final String ID = "minehouse-client";
 	private static LegacyArms legacyArms;
+	private static volatile boolean drawFailed;
 
 	private PunchyHandCompat() {}
 

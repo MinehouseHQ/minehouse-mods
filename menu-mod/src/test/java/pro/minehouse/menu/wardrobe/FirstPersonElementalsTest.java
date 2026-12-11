@@ -29,6 +29,8 @@ class FirstPersonElementalsTest {
 		assertEquals("ember", FirstPersonElementals.equipped(state("elemental_ember")));
 		assertEquals("rime", FirstPersonElementals.equipped(state("elemental_rime")));
 		assertEquals("end", FirstPersonElementals.equipped(state("elemental_end")));
+		assertEquals("magma", FirstPersonElementals.equipped(state("elemental_magma")));
+		assertEquals("wind", FirstPersonElementals.equipped(state("elemental_wind")));
 		assertNull(FirstPersonElementals.equipped(state("afterlife_mantis")));
 	}
 
