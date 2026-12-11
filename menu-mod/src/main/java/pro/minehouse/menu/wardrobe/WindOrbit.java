@@ -12,10 +12,10 @@ import net.minecraft.world.entity.Pose;
 import net.minecraft.world.phys.Vec3;
 import pro.minehouse.menu.mixin.ParticlePositionAccess;
 
-/** A pair of staggered native gusts, moving with the Wind wearer even at rest. */
+/** A pair of staggered native gusts, drifting slowly like a vanilla wind charge, moving with the Wind wearer even at rest. */
 final class WindOrbit {
 	private static final int MAX_WEARERS = 16;
-	private static final int LIFETIME = 14;
+	private static final int LIFETIME = 30;
 	private static final double RANGE_SQUARED = 20 * 20;
 	private final Map<AbstractClientPlayer, Particle[]> active = new IdentityHashMap<>();
 	private final Map<AbstractClientPlayer, Boolean> seen = new IdentityHashMap<>();
@@ -60,7 +60,7 @@ final class WindOrbit {
 	}
 
 	static Vec3 point(Vec3 wearer, double height, long tick, int entity, int wisp) {
-		double angle = Math.floorMod(tick, 56) * (Math.TAU / 56) + entity * .51 + wisp * Math.PI;
+		double angle = Math.floorMod(tick, 150) * (Math.TAU / 150) + entity * .51 + wisp * Math.PI;
 		double radius = .66 + wisp * .09;
 		return wearer.add(Math.sin(angle) * radius, height * .57 + .17 * Math.sin(angle * 2 + wisp), Math.cos(angle) * radius);
 	}

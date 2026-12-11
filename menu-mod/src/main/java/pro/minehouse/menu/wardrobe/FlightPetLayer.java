@@ -120,7 +120,7 @@ public final class FlightPetLayer extends RenderLayer<AvatarRenderState, PlayerM
 		scale.z *= mount.widthZ();
 		// GroundPets.soleLift convention: most FIXED meshes are half a block below item centre.
 		float soleLift = switch (mount.id().getPath()) {
-			case "klyopka", "ashfox", "pirate_skot", "purchik" -> 0;
+			case "klyopka", "ashfox", "pirate_skot", "purchik", "solodok" -> 0; // Solodok's soles are at the FIXED pivot (Y=8).
 			default -> .5f;
 		};
 		// The pose entering a world avatar submission is camera-relative translation, not a view

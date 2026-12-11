@@ -12,9 +12,9 @@ import zlib
 # Magma: 8 imported keyframes cross-fade over 48 ticks, 2 frames per tick.
 MAGMA_TICKS, MAGMA_SAMPLES = 48, 2
 MAGMA_FRAMES = MAGMA_TICKS * MAGMA_SAMPLES
-# Wind: the wisps make one turn in 60 ticks. Three copies 120 degrees apart repeat every 20 ticks,
-# so only that third of a turn is baked (3 frames per tick) and it loops seamlessly.
-WIND_TICKS, WIND_SAMPLES, WIND_COPIES, WIND_TURN_TICKS = 20, 3, 3, 60
+# Wind: a calm spiral of pale streaks makes one turn in 120 ticks (6 s). Two strands 180 degrees apart
+# repeat every 60 ticks, so only that half turn is baked (2 frames per tick) and it loops seamlessly.
+WIND_TICKS, WIND_SAMPLES, WIND_COPIES, WIND_TURN_TICKS = 60, 2, 2, 120
 WIND_FRAMES = WIND_TICKS * WIND_SAMPLES
 GLOW_LUMA = 135      # lava pixels at least this bright also draw full-bright
 JACKET = .25         # vanilla second layer inflate, in pixels
@@ -226,45 +226,58 @@ def _tangent(t, hx, hz):
     return math.atan2(z1 - z0, x1 - x0)
 
 
-def orbit(model, part, frame, copies=WIND_COPIES):
-    """Wisps circle the limb on a rounded rectangle: seamless, always outside the second layer.
+# Vertical span the Wind spiral climbs, in item space: the whole arm / leg, the lower torso.
+WIND_SPAN = {"arm": (-1.6, 9.6), "leg": (-3.6, 7.6), "body": (0.0, 9.0)}
 
-    Two bands: the authored wisps turn one way; a smaller, higher band (half of them) turns back.
-    Both repeat every WIND_FRAMES because each band has `copies` equal copies around the limb.
+
+def _extent(part):
+    return WIND_SPAN["body" if part.startswith("body") else "leg" if part.endswith("leg") else "arm"]
+
+
+def _wind_el(x, y, z, length, h, thick, yaw):
+    el = {"from": [round(x - length / 2, 4), round(y - h / 2, 4), round(z - thick / 2, 4)],
+          "to": [round(x + length / 2, 4), round(y + h / 2, 4), round(z + thick / 2, 4)], "shade": False,
+          "faces": {n: {"uv": [0, 0, 8, 8], "texture": "#gust"} for n in ("north", "south", "east", "west", "up", "down")}}
+    if abs(yaw) > 1e-6:
+        el["rotation"] = {"origin": [round(x, 4), round(y, 4), round(z, 4)], "x": 0, "y": round(yaw, 3), "z": 0}
+    return el
+
+
+def orbit(model, part, frame, copies=WIND_COPIES):
+    """A slow spiral of pale streaks winds up the limb like a vanilla wind charge, with soft puffs drifting up.
+
+    Always outside the second layer. Every strand repeats after 1/copies of a turn, so WIND_FRAMES loops.
     """
     cx, hw, hd = LIMBS[part]
     body = part.startswith("body")
-    pad = JACKET + (BODY_CLEAR if body else CLEAR) + .05
+    pad = JACKET + (BODY_CLEAR if body else CLEAR) + .35
     hx, hz = hw + pad, hd + pad
+    lo, hi = _extent(part)
     turn = math.tau * frame / (WIND_TURN_TICKS * WIND_SAMPLES)
+    loop = frame / WIND_FRAMES
+    per = 11 if not body else 14
     out = []
-    for band, (spin, size, lift, step) in enumerate(((1, 1.25, 0.0, 1), (-1, .85, 3.0 if not body else 2.5, 2))):
-        for copy_i in range(copies):
-            shift = math.tau * copy_i / copies + (.9 if band else 0)
-            for j, el in enumerate(model["elements"]):
-                if j % step:
-                    continue
-                fx, fy, fz = el["from"]
-                tx, ty, tz = el["to"]
-                mx, my, mz = (fx + tx) / 2, (fy + ty) / 2, (fz + tz) / 2
-                dx, dz = mx - cx, mz - 8.0
-                rho = ((abs(dx) / hx) ** N + (abs(dz) / hz) ** N) ** (1 / N) or 1.0
-                rho = max(rho, 1.0) + .03 * (j % 4) + (.06 if band else 0)
-                u, v = dx / (rho * hx), dz / (rho * hz)
-                t0 = math.atan2(math.copysign(abs(v) ** (N / 2), v), math.copysign(abs(u) ** (N / 2), u))
-                t = t0 + shift + spin * turn
-                ox, oz = _squircle(t, hx * rho, hz * rho)
-                bob = .35 * math.sin(math.tau * (frame / WIND_FRAMES + (mx * 7 + mz * 3) % 1.0))
-                yaw = -(_tangent(t, hx, hz) - _tangent(t0, hx, hz))
-                nx, ny, nz = cx + ox, my + bob + lift, 8.0 + oz
-                hx2, hy2, hz2 = size * (tx - fx) / 2, size * 1.2 * (ty - fy) / 2, size * (tz - fz) / 2
-                new = copy.deepcopy(el)
-                new["from"] = [round(nx - hx2, 4), round(ny - hy2, 4), round(nz - hz2, 4)]
-                new["to"] = [round(nx + hx2, 4), round(ny + hy2, 4), round(nz + hz2, 4)]
-                if abs(yaw) > 1e-6:
-                    new["rotation"] = {"origin": [round(nx, 4), round(ny, 4), round(nz, 4)],
-                                       "x": 0, "y": round(math.degrees(yaw), 3), "z": 0}
-                out.append(new)
+    for strand in range(copies):
+        for k in range(per):
+            p = k / (per - 1)
+            # thin out at both ends so the strand fades instead of ending in a stub
+            env = math.sin(math.pi * p) ** .6
+            if env < .25:
+                continue
+            t = turn + math.tau * strand / copies + p * 3.1
+            ox, oz = _squircle(t, hx, hz)
+            yaw = -_tangent(t, hx, hz)
+            y = lo + (hi - lo) * p + .25 * math.sin(math.tau * (loop + p))
+            out.append(_wind_el(cx + ox, y, 8.0 + oz, 2.6 * env + .6, .5, .35, math.degrees(yaw)))
+    # four soft puffs rise and fade on their own phase
+    for i in range(4):
+        ph = (loop + i / 4) % 1.0
+        size = .8 * math.sin(math.pi * ph) ** .9
+        if size < .15:
+            continue
+        t = i * math.tau / 4 + 1.0 + .5 * math.sin(math.tau * loop)
+        ox, oz = _squircle(t, hx + .2, hz + .2)
+        out.append(_wind_el(cx + ox, lo + (hi - lo) * ph, 8.0 + oz, size, size, size, 0))
     return out
 
 
@@ -371,13 +384,16 @@ def _cube(x, y, z, size, tex):
 
 
 def gust_texture():
-    """8x8 pale gust tile: soft white core fading to blue-grey, with a bright upper edge."""
+    """8x8 pale gust tile like the vanilla wind charge: near-white streaks over a soft grey-blue base."""
     px = []
     for y in range(8):
         row = []
         for x in range(8):
-            v = 1 - y / 9
-            row.append((round(150 + 105 * v), round(165 + 90 * v), round(195 + 60 * v), 255))
+            streak = (x + 2 * y) % 8 in (0, 1, 2)
+            base = (236, 244, 250) if streak else (196, 214, 232)
+            if y == 0:
+                base = (255, 255, 255)
+            row.append(base + (255,))
         px.append(row)
     return px
 
@@ -387,16 +403,16 @@ def wind_step(frame):
     fade = (1 - t) ** .6
     elements = []
     # three expanding, rising rings of slabs, each turning its own way
-    for ring, (r0, lift, spin, count) in enumerate(((1.6, 3.0, 1, 8), (2.5, 5.0, -1, 10), (3.4, 7.0, 1, 12))):
-        r = r0 * (1 + 1.5 * t)
+    for ring, (r0, lift, spin, count) in enumerate(((.7, 1.4, 1, 6), (1.1, 2.4, -1, 7), (1.5, 3.4, 1, 8))):
+        r = r0 * (1 + .9 * t)
         y = 8.25 + lift * t * (1 + ring * .25)
         for k in range(count):
             a = math.tau * k / count + spin * 2.4 * t + ring
             x, z = 8 + r * math.cos(a), 8 + r * math.sin(a)
-            length, thick = (math.tau * r / count) * .8, .45 * fade
-            if thick < .12:
+            length, thick = (math.tau * r / count) * .7, .3 * fade
+            if thick < .1:
                 continue
-            h = .5 * fade
+            h = .35 * fade
             yaw = -math.degrees(a + math.pi / 2)
             el = {"from": [round(x - length / 2, 4), round(y - h / 2, 4), round(z - thick / 2, 4)],
                   "to": [round(x + length / 2, 4), round(y + h / 2, 4), round(z + thick / 2, 4)], "shade": False,
@@ -407,11 +423,11 @@ def wind_step(frame):
     for k in range(9):
         p = (k / 9 + t * .8) % 1.0
         a = math.tau * (k * .37) + 5 * t
-        r = .9 + 1.4 * p
-        size = .8 * (1 - p) * fade
+        r = .5 + .8 * p
+        size = .5 * (1 - p) * fade
         if size < .12:
             continue
-        elements.append(_gust_cube(8 + r * math.cos(a), 8.3 + 9 * p, 8 + r * math.sin(a), size))
+        elements.append(_gust_cube(8 + r * math.cos(a), 8.3 + 4.5 * p, 8 + r * math.sin(a), size))
     elements.append(_gust_cube(8, 8.1, 8, .12))  # never an empty model
     return {"textures": {"gust": None, "particle": "#gust"}, "elements": elements}
 

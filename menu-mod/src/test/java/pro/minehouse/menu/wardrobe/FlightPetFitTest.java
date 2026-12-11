@@ -73,6 +73,30 @@ class FlightPetFitTest {
 	private record Fit(Matrix4f basis, Vector3f referenceSeat, Vector3f seat, List<List<Vector3f>> boxes,
 			List<Vector3f> jacket, float wingGap) { }
 
+	@Test
+	void solodokFixedOriginIsAtTheJacketOnSlimAndWideDuringFlight() {
+		for (boolean slim : new boolean[] {true, false}) for (int pitch : new int[] {-35, 0, 45, 75}) {
+			var player = player(slim);
+			var state = new State();
+			state.isFallFlying = true;
+			state.fallFlyingTimeInTicks = 101;
+			state.bodyRot = 37;
+			state.xRot = pitch;
+			player.setupAnim(state);
+			var pose = glidePose(pitch, 37);
+			var contact = glidePose(pitch, 37);
+			player.root().translateAndRotate(contact);
+			player.body.translateAndRotate(contact);
+			var expected = contact.last().pose().transformPosition(0, 8f / 16, 2.31f / 16, new Vector3f());
+			var item = new ItemStackRenderState();
+			item.newLayer().setItemTransform(ItemTransform.NO_TRANSFORM);
+			state.mount = new FlightPetLayer.Mount(42, item, Identifier.parse("minehouse-pet-flight:solodok"), 1, 1, 1);
+			// This asset is baked with its planted feet at y=8, the actual FIXED item pivot.
+			var foot = submit(player, state, pose).transformPosition(.5f, .5f, .5f, new Vector3f());
+			assertTrue(expected.distance(foot) < .012f, "Solodok is detached from the jacket by " + expected.distance(foot));
+		}
+	}
+
 	private static Fit posedFit(String pet, int frame, boolean slim, int pitch, float fold, int yaw) throws Exception {
 		var player = player(slim);
 		var state = new State();

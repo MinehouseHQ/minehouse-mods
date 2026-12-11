@@ -144,7 +144,7 @@ class ElementalLimbLayerTest {
 		for (String kind : List.of("magma", "wind")) {
 			for (boolean slim : new boolean[] {true, false}) {
 				var ids = new ArrayList<Identifier>();
-				int loop = kind.equals("wind") ? 20 : 48, samples = kind.equals("wind") ? 3 : 2;
+				int loop = kind.equals("wind") ? 60 : 48, samples = 2;
 				int frame = ElementalLimbLayer.renderFrame(kind, loop - 1, .99f);
 				assertEquals(loop * samples - 1, frame);
 				assertEquals(0, ElementalLimbLayer.renderFrame(kind, loop, 0));

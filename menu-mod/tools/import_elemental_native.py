@@ -161,8 +161,7 @@ def bake_loops(source, models, root, tex_dir):
         base = models[stem]
         for f in range(nf.WIND_FRAMES):
             model = {k: v for k, v in base.items() if k != "elements"}
-            model["textures"] = {a: (f"{NS}:item/elemental/native/{v.removeprefix('elementshot:item/')}"
-                                     if not v.startswith("#") else v) for a, v in base["textures"].items()}
+            model["textures"] = {"gust": f"{NS}:item/elemental/native/gust", "particle": "#gust"}
             model["elements"] = nf.orbit(base, part, f)
             emit_model(root, f"elemental/wind/{part}/f{f}", model)
 

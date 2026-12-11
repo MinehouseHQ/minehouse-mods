@@ -157,6 +157,7 @@ tasks.register('bakeNativeElemental', Exec) {
 	def baker = layout.projectDirectory.file('tools/import_elemental_native.py')
 	inputs.dir(layout.projectDirectory.dir('models/elemental-native'))
 	inputs.file(baker)
+	inputs.file(layout.projectDirectory.file('tools/native_frames.py'))
 	outputs.dir(nativeElementalResources)
 	commandLine 'python3', '-B', baker.asFile, 'bake', nativeElementalResources.get().asFile
 }

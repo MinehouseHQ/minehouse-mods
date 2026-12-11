@@ -37,8 +37,8 @@ final class ElementalLimbLayer extends RenderLayer<AvatarRenderState, PlayerMode
 	private static final int FRAMES = 96;
 	// tools/native_frames.py: Magma cross-fades for 48 ticks at 2 frames per tick; Wind's wisps repeat
 	// every 20 ticks at 3 frames per tick (three equal copies, one full turn takes 60 ticks).
-	private static int nativeTicks(String kind) { return "wind".equals(kind) ? 20 : 48; }
-	private static int nativeSamples(String kind) { return "wind".equals(kind) ? 3 : 2; }
+	private static int nativeTicks(String kind) { return "wind".equals(kind) ? 60 : 48; }
+	private static int nativeSamples(String kind) { return "wind".equals(kind) ? 2 : 2; }
 	static int nativeFrames(String kind) { return nativeTicks(kind) * nativeSamples(kind); }
 	private static final int SMOOTH_SAMPLES_PER_TICK = 3;
 	// Plain baked cuboid models are immutable and their identities are replaced on pack reload.
