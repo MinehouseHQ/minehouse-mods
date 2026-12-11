@@ -58,6 +58,7 @@ final class ElementalLimbLayer extends RenderLayer<AvatarRenderState, PlayerMode
 			case "elemental_ember" -> "ember";
 			case "elemental_rime" -> "rime";
 			case "elemental_end" -> "end";
+			case "elemental_water" -> "water";
 			case "elemental_magma" -> "magma";
 			case "elemental_wind" -> "wind";
 			case null, default -> null;
@@ -74,7 +75,7 @@ final class ElementalLimbLayer extends RenderLayer<AvatarRenderState, PlayerMode
 	}
 
 	static int samplesPerTick(String kind) {
-		return "end".equals(kind) ? 1 : SMOOTH_SAMPLES_PER_TICK;
+		return "end".equals(kind) || "water".equals(kind) ? 1 : SMOOTH_SAMPLES_PER_TICK;
 	}
 
 	static int frameAtTick(String kind, int tick, float partial) {

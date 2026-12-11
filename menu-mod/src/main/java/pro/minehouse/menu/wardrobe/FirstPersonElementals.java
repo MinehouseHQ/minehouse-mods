@@ -45,6 +45,7 @@ public final class FirstPersonElementals {
 			case "elemental_ember" -> "ember";
 			case "elemental_rime" -> "rime";
 			case "elemental_end" -> "end";
+			case "elemental_water" -> "water";
 			case "elemental_magma" -> "magma";
 			case "elemental_wind" -> "wind";
 			case null, default -> null;

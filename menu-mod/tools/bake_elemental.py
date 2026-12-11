@@ -6,7 +6,9 @@ from pathlib import Path
 
 from bbanim import Project
 
-KINDS = ('ember', 'rime', 'end')
+KINDS = ('ember', 'rime', 'end', 'water')
+# Kinds whose loop is baked at one frame per tick (the others at three).
+SINGLE_SAMPLE = ('end', 'water')
 PIVOTS = dict(right_arm=(-5, 22, 0), left_arm=(5, 22, 0), right_leg=(-1.9, 12, 0), left_leg=(1.9, 12, 0))
 FPS = 20
 SAMPLES_PER_TICK = 3
@@ -71,7 +73,7 @@ def frame_models(model, pivot, where, root, texture, once, first_person_texture=
     clip = p.animation('footfall' if once else 'idle')
     tracks = p.tracks(clip)
     kind = where.split('/', 1)[0]
-    samples = 1 if kind == 'end' else SAMPLES_PER_TICK
+    samples = 1 if kind in SINGLE_SAMPLE else SAMPLES_PER_TICK
     fps = FPS * samples
     frames = int(round(fps * clip['length']))
     assert frames == (36 if once else 96) * samples
@@ -110,14 +112,23 @@ def bake(models, root):
     for kind in KINDS:
         base = json.loads((models / f'{kind}.bbmodel').read_bytes())
         project = Project(base)
-        assert len(project.pngs) == 1
-        emit(root / f'textures/item/elemental/{kind}.png', next(iter(project.pngs.values())))
+        if kind == 'water':
+            # an animated strip: the picture and its .mcmeta
+            assert len(project.pngs) == 2 and any(k.endswith('.mcmeta') for k in project.pngs)
+            for key, data in project.pngs.items():
+                emit(root / ('textures/item/elemental/water.png' + ('.mcmeta' if key.endswith('.mcmeta') else '')), data)
+            wide_base = json.loads((models / 'water_wide.bbmodel').read_bytes())
+        else:
+            assert len(project.pngs) == 1
+            emit(root / f'textures/item/elemental/{kind}.png', next(iter(project.pngs.values())))
         texture = f'{NS}:item/elemental/{kind}'
         for name,pivot in PIVOTS.items():
             is_arm = name.endswith('_arm')
             first_person = f'{NS}:item/elemental/ember_first_person' if is_arm and kind == 'ember' else None
             for wide in ((False,True) if is_arm else (False,)):
-                frame_models(limb_project(base,name,wide),pivot,f'{kind}/{name}'+('_wide' if wide else ''),root,texture,False,first_person)
+                # Water brings its own wide arms (the author's fit); the others are widened here.
+                src, widen = (wide_base, False) if kind == 'water' and wide else (base, wide)
+                frame_models(limb_project(src,name,widen),pivot,f'{kind}/{name}'+('_wide' if wide else ''),root,texture,False,first_person)
         step = json.loads((models / f'step_{kind}.bbmodel').read_bytes())
         p = Project(step)
         assert len(p.pngs)==1

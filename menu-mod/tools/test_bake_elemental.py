@@ -53,7 +53,7 @@ class ElementalResources(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / 'assets/minehouse-menu'
             bake(HERE.parent / 'models/elemental', root)
-            for k in ('ember', 'rime', 'end'):
+            for k in ('ember', 'rime', 'end', 'water'):
                 for part in ('right_arm', 'left_arm', 'right_leg', 'left_leg', 'right_arm_wide', 'left_arm_wide'):
                     for i in (0, 1, 47, 95):
                         key = f'elemental/{k}/{part}/f{i}'
@@ -66,7 +66,7 @@ class ElementalResources(unittest.TestCase):
                         self.assertAlmostEqual(shell['from'][2], 5.72, places=3)
                         self.assertAlmostEqual(shell['to'][0]-shell['from'][0], (4.56 if part.endswith('_wide') else 3.56) if 'arm' in part else 4.248, places=3)
                 # Fire and Ice keep their extended boot cuffs. End uses the original night model.
-                if k == 'end':
+                if k in ('end', 'water'):
                     continue
                 for part in ('right_leg', 'left_leg'):
                     for i in range(288):
